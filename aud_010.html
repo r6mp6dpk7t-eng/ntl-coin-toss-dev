@@ -1,0 +1,3583 @@
+<!DOCTYPE html>
+<html lang="en-GB">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="NTL Toss">
+  <meta name="theme-color" content="#1B6B3A">
+  <title>Nottingham Touch Leagues – Coin Toss</title>
+
+  <style>
+    /* =========================================================
+       1. COLOURS, PAGE LAYOUT AND GLOBAL STYLES
+       ========================================================= */
+    :root {
+      --ntl-green: #1B6B3A;
+      --ntl-green-dark: #134E2A;
+      --bg-page: #F3F4F6;
+      --bg-card: #FFFFFF;
+      --bg-row: #FFFFFF;
+      --bg-date: #EEF2F6;
+      --text-main: #111827;
+      --text-muted: #4B5563;
+      --border-color: #D1D5DB;
+      --active-row-bg: #E8F5ED;
+      --active-row-text: #111827;
+      --active-row-border: #1B6B3A;
+      --btn-grey: #6B7280;
+    }
+
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --bg-page: #0F172A;
+        --bg-card: #1E293B;
+        --bg-row: #1E293B;
+        --bg-date: #0F172A;
+        --text-main: #F8FAFC;
+        --text-muted: #CBD5E1;
+        --border-color: #334155;
+        --active-row-bg: #FFFFFF;
+        --active-row-text: #111827;
+        --active-row-border: #22C55E;
+        --btn-grey: #475569;
+      }
+    }
+
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    }
+
+    body {
+      background: var(--bg-page);
+      color: var(--text-main);
+      padding: 12px;
+      display: flex;
+      justify-content: center;
+    }
+
+    .app-container {
+      width: 100%;
+      max-width: 760px;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+
+    /* =========================================================
+       APPLICATION NAVIGATION
+       ========================================================= */
+    .app-heading {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      padding: 4px 2px 0;
+    }
+
+    .app-heading h1 {
+      font-size: 1.05rem;
+      font-weight: 800;
+      color: var(--text-main);
+    }
+
+    .app-heading span {
+      color: var(--text-muted);
+      font-size: 0.72rem;
+      font-weight: 700;
+    }
+
+    .module-nav {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 8px;
+      padding: 5px;
+      background: var(--bg-card);
+      border: 1px solid var(--border-color);
+      border-radius: 12px;
+    }
+
+    .module-nav button {
+      min-height: 44px;
+      background: transparent;
+      color: var(--text-muted);
+      border: 1px solid transparent;
+      font-size: 0.88rem;
+    }
+
+    .module-nav button.active {
+      background: var(--ntl-green);
+      color: #FFF;
+    }
+
+    .module-placeholder {
+      min-height: 260px;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 10px;
+      padding: 28px 20px;
+      text-align: center;
+      background: var(--bg-card);
+      border: 1px solid var(--border-color);
+      border-radius: 14px;
+    }
+
+    .module-placeholder h2 {
+      font-size: 1.15rem;
+    }
+
+    .module-placeholder p {
+      max-width: 320px;
+      color: var(--text-muted);
+      font-size: 0.88rem;
+      line-height: 1.5;
+    }
+
+    [hidden] {
+      display: none !important;
+    }
+
+    /* =========================================================
+       2. MAIN FIXTURE DISPLAY AND HEADER
+       ========================================================= */
+    .recording-frame {
+      background: var(--bg-card);
+      border: 2px solid var(--ntl-green);
+      border-radius: 14px;
+      overflow: hidden;
+      box-shadow: 0 8px 20px rgba(0,0,0,0.10);
+    }
+
+    .sticky-header {
+      background: linear-gradient(135deg, var(--ntl-green), var(--ntl-green-dark));
+      color: #FFF;
+      padding: 13px 16px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 12px;
+    }
+
+    .header-left {
+      min-width: 0;
+    }
+
+    .header-left h1 {
+      font-size: 1.12rem;
+      font-weight: 800;
+      line-height: 1.2;
+      color: #FFF;
+    }
+
+    .header-meta {
+      margin-top: 5px;
+      font-size: 0.82rem;
+      font-weight: 600;
+      color: #E2F5EA;
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+    }
+
+    .header-badge {
+      flex: 0 0 auto;
+      background: rgba(255,255,255,0.16);
+      border: 1px solid rgba(255,255,255,0.3);
+      color: #FFF;
+      font-weight: 800;
+      font-size: 0.85rem;
+      padding: 6px 10px;
+      border-radius: 999px;
+    }
+
+    /* Target: approximately six compact fixture cards visible at once.
+       The remaining fixtures stay accessible by scrolling. */
+    .fixtures-viewport {
+      height: 470px;
+      min-height: 470px;
+      max-height: 470px;
+      overflow-y: auto;
+      padding: 10px 12px 14px;
+      scroll-behavior: smooth;
+      position: relative;
+    }
+
+    .date-group {
+      margin-bottom: 8px;
+    }
+
+    .date-header {
+      background: var(--bg-date);
+      color: var(--text-main);
+      font-size: 0.78rem;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+      padding: 5px 10px;
+      border-radius: 6px;
+      margin-bottom: 5px;
+      border-left: 4px solid var(--ntl-green);
+    }
+
+    .fixture-row {
+      display: grid;
+      grid-template-columns: 48px minmax(0, 1fr) 40px 150px;
+      align-items: center;
+      gap: 7px;
+      min-height: 57px;
+      padding: 7px 9px;
+      margin-bottom: 5px;
+      background: var(--bg-row);
+      border: 1px solid var(--border-color);
+      border-radius: 9px;
+      color: var(--text-main);
+      transition: transform 0.35s ease, background-color 0.3s ease, box-shadow 0.35s ease;
+      position: relative;
+      z-index: 1;
+    }
+
+    .fixture-row.is-tossing {
+      transform: scale(1.015);
+      background-color: var(--active-row-bg);
+      color: var(--active-row-text);
+      border-color: var(--active-row-border);
+      box-shadow: 0 8px 18px rgba(0,0,0,0.16);
+      z-index: 10;
+    }
+
+    .fixture-row.is-tossing .kickoff-time,
+    .fixture-row.is-tossing .matchup-text,
+    .fixture-row.is-tossing .vs-sep,
+    .fixture-row.is-tossing .winner-label {
+      color: var(--active-row-text) !important;
+    }
+
+    .kickoff-time {
+      font-size: 0.82rem;
+      font-weight: 700;
+      color: var(--text-muted);
+      font-variant-numeric: tabular-nums;
+    }
+
+    .matchup-text {
+      min-width: 0;
+      font-size: 0.91rem;
+      font-weight: 700;
+      color: var(--text-main);
+      line-height: 1.2;
+      display: flex;
+      flex-direction: column;
+      gap: 3px;
+    }
+
+    .matchup-teams {
+      overflow-wrap: anywhere;
+    }
+
+    .fixture-division {
+      font-size: 0.66rem;
+      font-weight: 600;
+      color: var(--text-muted);
+    }
+
+    .vs-sep {
+      font-weight: 500;
+      color: var(--text-muted);
+      margin: 0 4px;
+      font-size: 0.82rem;
+    }
+
+    /* =========================================================
+       3. COIN AND WINNER DISPLAY
+       ========================================================= */
+    .coin-stage {
+      width: 38px;
+      height: 38px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      position: relative;
+      perspective: 600px;
+      cursor: pointer;
+    }
+
+    .coin-shadow {
+      position: absolute;
+      bottom: 2px;
+      width: 25px;
+      height: 5px;
+      background: rgba(0,0,0,0.28);
+      border-radius: 50%;
+      filter: blur(2px);
+    }
+
+    .ntl-coin {
+      width: 32px;
+      height: 32px;
+      border-radius: 50%;
+      background: radial-gradient(circle at 30% 30%, #2E9E5B, var(--ntl-green) 65%, #0F3D21 100%);
+      border: 2px solid #D4AF37;
+      box-shadow: inset 0 0 0 1.5px rgba(255,255,255,0.35), 0 3px 6px rgba(0,0,0,0.25);
+      color: #FFF;
+      font-size: 0.63rem;
+      font-weight: 900;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      position: relative;
+      z-index: 2;
+    }
+
+    @keyframes airCoinToss {
+      0% { transform: translateY(0) scale(1) rotateX(0deg); }
+      45% { transform: translateY(-30px) scale(1.2) rotateX(900deg); }
+      75% { transform: translateY(-9px) scale(1.06) rotateX(1440deg); }
+      100% { transform: translateY(0) scale(1) rotateX(1800deg); }
+    }
+
+    @keyframes shadowPulse {
+      0%, 100% { transform: scale(1); opacity: 0.35; }
+      45% { transform: scale(0.45); opacity: 0.1; }
+    }
+
+    .coin-stage.flipping .ntl-coin {
+      animation: airCoinToss 0.85s cubic-bezier(0.25,0.85,0.35,1) forwards;
+    }
+
+    .coin-stage.flipping .coin-shadow {
+      animation: shadowPulse 0.85s cubic-bezier(0.25,0.85,0.35,1) forwards;
+    }
+
+    .winner-cell {
+      min-width: 0;
+      display: flex;
+      flex-direction: column;
+      align-items: flex-end;
+      justify-content: center;
+      text-align: right;
+      min-height: 36px;
+    }
+
+    .winner-label {
+      font-size: 0.64rem;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.035em;
+      color: var(--text-muted);
+      margin-bottom: 2px;
+    }
+
+    .winner-tbc {
+      font-size: 0.78rem;
+      font-weight: 700;
+      color: var(--text-muted);
+      padding: 3px 8px;
+      border-radius: 999px;
+      border: 1px dashed var(--border-color);
+    }
+
+    .winner-pill {
+      display: inline-block;
+      max-width: 100%;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      box-sizing: border-box;
+      background: var(--ntl-green);
+      color: #FFF;
+      font-size: 0.8rem;
+      font-weight: 800;
+      padding: 4px 9px;
+      border-radius: 999px;
+      box-shadow: 0 3px 8px rgba(27,107,58,0.25);
+      border: 1px solid rgba(255,255,255,0.25);
+      animation: pillPop 0.35s ease forwards;
+    }
+
+    @keyframes pillPop {
+      0% { opacity: 0; transform: translateY(4px) scale(0.9); }
+      100% { opacity: 1; transform: translateY(-1px) scale(1); }
+    }
+
+    .empty-state {
+      text-align: center;
+      padding: 55px 18px;
+      color: var(--text-muted);
+      font-weight: 600;
+      line-height: 1.45;
+    }
+
+    /* =========================================================
+       4. CONTROL PANEL AND BUTTONS
+       ========================================================= */
+    .panel {
+      background: var(--bg-card);
+      border: 1px solid var(--border-color);
+      border-radius: 12px;
+      padding: 12px;
+      display: flex;
+      flex-direction: column;
+      gap: 9px;
+    }
+
+    .button-row {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 7px;
+      align-items: center;
+    }
+
+    button {
+      border: none;
+      border-radius: 8px;
+      padding: 8px 11px;
+      font-size: 0.82rem;
+      font-weight: 700;
+      cursor: pointer;
+    }
+
+    button:disabled {
+      opacity: 0.5;
+      cursor: not-allowed;
+    }
+
+    .btn-primary {
+      background: var(--ntl-green);
+      color: #FFF;
+    }
+
+    .btn-secondary {
+      background: #2563EB;
+      color: #FFF;
+    }
+
+    .btn-grey {
+      background: var(--btn-grey);
+      color: #FFF;
+    }
+
+    .btn-outline {
+      background: transparent;
+      color: var(--text-main);
+      border: 1.5px solid var(--border-color);
+    }
+
+    .segmented-group {
+      display: inline-flex;
+      flex-wrap: nowrap;
+      border: 1.5px solid var(--border-color);
+      border-radius: 8px;
+      overflow: hidden;
+      max-width: 100%;
+    }
+
+    .segmented-group button {
+      border-radius: 0;
+      background: transparent;
+      color: var(--text-main);
+      padding: 7px 9px;
+      font-size: 0.75rem;
+      border-right: 1px solid var(--border-color);
+      white-space: nowrap;
+    }
+
+    .segmented-group button:last-child {
+      border-right: none;
+    }
+
+    .segmented-group button.active {
+      background: var(--ntl-green);
+      color: #FFF;
+    }
+
+    .control-label {
+      display: block;
+      font-size: 0.78rem;
+      font-weight: 700;
+      color: var(--text-muted);
+      margin-bottom: 4px;
+    }
+
+    .filter-row {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      align-items: center;
+      gap: 9px;
+    }
+
+    /* =========================================================
+       5. AUTOMATED IMPORT PANEL
+       ========================================================= */
+    .panel-heading {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 10px;
+      font-weight: 800;
+      font-size: 0.9rem;
+    }
+
+    .panel-help {
+      color: var(--text-muted);
+      font-size: 0.78rem;
+      line-height: 1.4;
+    }
+
+    .diagnostics-tag {
+      flex: 0 0 auto;
+      font-size: 0.68rem;
+      color: var(--text-muted);
+      background: var(--bg-date);
+      padding: 4px 8px;
+      border-radius: 20px;
+    }
+
+    #leagueSelect {
+      width: 100%;
+      padding: 10px;
+      border: 1.5px solid var(--border-color);
+      border-radius: 8px;
+      background: var(--bg-row);
+      color: var(--text-main);
+      font-size: 0.88rem;
+    }
+
+    #divisionOptions {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 7px;
+      padding: 9px;
+      border: 1px solid var(--border-color);
+      border-radius: 8px;
+      background: var(--bg-row);
+      min-height: 42px;
+    }
+
+    .division-option {
+      display: flex;
+      align-items: center;
+      gap: 7px;
+      font-size: 0.82rem;
+      color: var(--text-main);
+    }
+
+    .division-option input {
+      width: 16px;
+      height: 16px;
+      accent-color: var(--ntl-green);
+    }
+
+    .import-actions {
+      display: flex;
+      gap: 8px;
+    }
+
+    .import-actions button {
+      flex: 1;
+    }
+
+    #importStatus {
+      padding: 8px 9px;
+      background: var(--bg-date);
+      border-radius: 7px;
+      color: var(--text-muted);
+      font-size: 0.76rem;
+      line-height: 1.4;
+      overflow-wrap: anywhere;
+    }
+
+    /* =========================================================
+       6. MANUAL FIXTURE INPUT
+       ========================================================= */
+    .input-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 8px;
+      font-weight: 700;
+      font-size: 0.88rem;
+    }
+
+    textarea {
+      width: 100%;
+      min-height: 95px;
+      padding: 10px;
+      border-radius: 8px;
+      border: 1.5px solid var(--border-color);
+      background: var(--bg-row);
+      color: var(--text-main);
+      font-family: monospace;
+      font-size: 0.8rem;
+      resize: vertical;
+    }
+
+    /* =========================================================
+       7. DIAGNOSTICS
+       ========================================================= */
+    .diagnostics-panel {
+      width: 100%;
+      background: var(--bg-card);
+      border: 1px solid var(--border-color);
+      border-radius: 12px;
+      overflow: hidden;
+      color: var(--text-main);
+    }
+
+    .diagnostics-panel summary {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      padding: 12px 13px;
+      font-weight: 700;
+      font-size: 0.84rem;
+      cursor: pointer;
+      list-style: none;
+    }
+
+    .diagnostics-panel summary::-webkit-details-marker {
+      display: none;
+    }
+
+    .diagnostics-panel summary::before {
+      content: "＋";
+      margin-right: 9px;
+    }
+
+    .diagnostics-panel[open] summary::before {
+      content: "−";
+    }
+
+    .diagnostics-content {
+      padding: 0 13px 13px;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      font-size: 0.78rem;
+    }
+
+    .diagnostics-content > p {
+      color: var(--text-muted);
+    }
+
+    .diagnostic-row {
+      display: flex;
+      justify-content: space-between;
+      gap: 10px;
+      padding: 8px 9px;
+      background: var(--bg-date);
+      border-radius: 7px;
+    }
+
+    .diagnostic-row span:last-child {
+      font-weight: 700;
+      text-align: right;
+    }
+
+    #diagnosticOutput {
+      padding: 9px;
+      background: var(--bg-date);
+      border-radius: 7px;
+      color: var(--text-muted);
+      overflow-wrap: anywhere;
+      white-space: pre-wrap;
+      line-height: 1.4;
+    }
+
+    /* =========================================================
+       8. SMALL-SCREEN LAYOUT
+       ========================================================= */
+    @media (max-width: 600px) {
+      body {
+        padding: 8px;
+      }
+
+      .app-container {
+        gap: 9px;
+      }
+
+      .sticky-header {
+        padding: 11px 12px;
+      }
+
+      .header-left h1 {
+        font-size: 1rem;
+      }
+
+      .header-meta {
+        font-size: 0.75rem;
+      }
+
+      .fixtures-viewport {
+        height: 455px;
+        min-height: 455px;
+        max-height: 455px;
+        padding: 8px;
+      }
+
+      .fixture-row {
+        grid-template-columns: 40px minmax(0, 1fr) 38px 112px;
+        gap: 5px;
+        min-height: 58px;
+        padding: 6px 6px;
+      }
+
+      .kickoff-time {
+        font-size: 0.75rem;
+      }
+
+      .matchup-text {
+        font-size: 0.84rem;
+      }
+
+      .coin-stage {
+        width: 35px;
+        height: 35px;
+      }
+
+      .ntl-coin {
+        width: 30px;
+        height: 30px;
+      }
+
+      .winner-cell {
+        align-items: flex-end;
+        text-align: right;
+        min-width: 0;
+        min-height: 0;
+      }
+
+      .winner-label {
+        font-size: 0.6rem;
+      }
+
+      .winner-pill {
+        display: inline-block;
+        max-width: 112px;
+        font-size: 0.75rem;
+        padding: 3px 8px;
+      }
+
+      .panel {
+        padding: 10px;
+        gap: 8px;
+      }
+
+      .button-row button {
+        flex: 1 1 auto;
+      }
+
+      .filter-row {
+        align-items: flex-start;
+      }
+
+      .segmented-group button {
+        padding: 7px 7px;
+        font-size: 0.68rem;
+      }
+    }
+
+    /* Option A setup controls: larger, high-contrast and touch-friendly */
+    #timerSetupPanel .setup-grid {
+      display:grid;
+      grid-template-columns:repeat(auto-fit,minmax(230px,1fr));
+      gap:16px;
+      margin-top:18px;
+    }
+    #timerSetupPanel .setup-field {
+      background:var(--bg-date);
+      border:1px solid var(--border-color);
+      border-radius:14px;
+      padding:16px;
+      min-width:0;
+    }
+    #timerSetupPanel .control-label {
+      font-size:1rem;
+      line-height:1.35;
+      margin-bottom:10px;
+      color:var(--text-main);
+    }
+    #timerSetupPanel .form-control {
+      display:block;
+      width:100%;
+      min-height:54px;
+      padding:11px 14px;
+      border:2px solid var(--border-color);
+      border-radius:10px;
+      background:#FFFFFF;
+      color:#111827;
+      font-size:1.15rem;
+      font-weight:650;
+      color-scheme:light;
+    }
+    #timerSetupPanel input[type="range"] {
+      width:100%;
+      min-height:34px;
+      accent-color:var(--ntl-green);
+      background:transparent;
+      padding:0;
+      margin:6px 0 2px;
+    }
+    #timerSetupPanel .range-value {
+      display:flex;
+      justify-content:space-between;
+      align-items:baseline;
+      gap:8px;
+      margin-top:4px;
+      font-size:1.05rem;
+      font-weight:750;
+      color:var(--text-main);
+    }
+    #timerSetupPanel .range-value output {
+      font-size:1.45rem;
+      color:var(--ntl-green);
+      font-variant-numeric:tabular-nums;
+    }
+    @media (prefers-color-scheme:dark) {
+      #timerSetupPanel .form-control {
+        background:#FFFFFF;
+        color:#111827;
+        border-color:#94A3B8;
+      }
+      #timerSetupPanel .setup-field {
+        background:#26364A;
+        border-color:#64748B;
+      }
+      #timerSetupPanel .control-label,
+      #timerSetupPanel .range-value { color:#F8FAFC; }
+      #timerSetupPanel .range-value output { color:#86EFAC; }
+    }
+    #timerIdlePanel .config-summary {
+      display:grid;
+      grid-template-columns:repeat(auto-fit,minmax(135px,1fr));
+      gap:10px;
+      margin:18px 0;
+    }
+    #timerIdlePanel .config-item {
+      padding:13px;
+      border:1px solid var(--border-color);
+      border-radius:12px;
+      background:var(--bg-date);
+    }
+    #timerIdlePanel .config-item span {
+      display:block;
+      color:var(--text-muted);
+      font-size:.78rem;
+      margin-bottom:5px;
+    }
+    #timerIdlePanel .config-item strong {
+      display:block;
+      font-size:1.1rem;
+      overflow-wrap:anywhere;
+    }
+
+
+    /* =========================================================
+       REVISED NAVIGATION AND SETTINGS DIALOG
+       ========================================================= */
+    body { padding-bottom: 94px; }
+    .timer-primary-nav { display:flex; align-items:stretch; gap:10px; margin:0 0 16px; }
+    .timer-primary-tabs { flex:1; display:grid; grid-template-columns:1fr 1fr; gap:8px; padding:5px; background:var(--bg-card); border:1px solid var(--border-color); border-radius:14px; }
+    .timer-primary-tabs button { min-height:54px; border:0; border-radius:10px; background:transparent; color:var(--text-muted); font-size:1rem; font-weight:750; }
+    .timer-primary-tabs button.active { background:var(--ntl-green); color:#fff; }
+    .settings-cog { flex:0 0 64px; min-height:64px; border-radius:14px; border:1px solid var(--border-color); background:var(--bg-card); color:var(--text-main); font-size:2rem; }
+    .app-bottom-nav { position:fixed; z-index:100; left:0; right:0; bottom:0; display:grid; grid-template-columns:1fr 1fr; gap:0; padding:9px max(12px, env(safe-area-inset-left)) calc(9px + env(safe-area-inset-bottom)) max(12px, env(safe-area-inset-right)); background:var(--bg-card); border-top:1px solid var(--border-color); box-shadow:0 -8px 24px rgba(0,0,0,.12); }
+    .app-bottom-nav button { display:flex; flex-direction:column; align-items:center; justify-content:center; gap:3px; min-height:58px; border:0; border-radius:10px; background:transparent; color:var(--text-muted); font-size:.82rem; font-weight:750; }
+    .app-bottom-nav button.active { color:var(--ntl-green); }
+    .bottom-nav-icon { font-size:1.35rem; line-height:1.1; }
+    .settings-dialog { width:min(680px, calc(100% - 24px)); max-height:min(88dvh, 900px); margin:auto; padding:0; border:1px solid var(--border-color); border-radius:18px; background:var(--bg-page); color:var(--text-main); box-shadow:0 20px 70px rgba(0,0,0,.38); }
+    .settings-dialog::backdrop { background:rgba(4,10,20,.68); backdrop-filter:blur(3px); }
+    .settings-dialog-header { position:sticky; top:0; z-index:2; display:flex; align-items:center; justify-content:space-between; padding:16px 18px; background:var(--bg-card); border-bottom:1px solid var(--border-color); }
+    .settings-dialog-header h2 { font-size:1.3rem; }
+    .settings-close { width:42px; height:42px; border:1px solid var(--border-color); border-radius:10px; background:var(--bg-date); color:var(--text-main); font-size:1.1rem; }
+    .settings-dialog-content { padding:14px; overflow-y:auto; max-height:calc(min(88dvh, 900px) - 74px); }
+    .settings-section-nav { display:grid; grid-template-columns:1fr 1fr; gap:8px; margin-bottom:14px; }
+    .settings-section-nav button { min-height:46px; border:1px solid var(--border-color); border-radius:10px; background:var(--bg-card); color:var(--text-muted); font-weight:700; }
+    .settings-section-nav button.active { background:var(--ntl-green); border-color:var(--ntl-green); color:#fff; }
+    @media (max-width:600px) { body { padding-bottom:100px; } .timer-primary-tabs button { min-height:52px; } .settings-cog { flex-basis:58px; min-height:62px; } .settings-dialog { width:calc(100% - 16px); max-height:88dvh; } .settings-dialog-content { padding:10px; } }
+
+    .audio-compile-overlay { position:fixed; inset:0; z-index:1000; display:flex; align-items:center; justify-content:center; padding:20px; background:rgba(8,15,25,.82); }
+    .audio-compile-card { width:min(440px,100%); padding:26px; border-radius:18px; background:var(--bg-card); color:var(--text-main); text-align:center; box-shadow:0 20px 60px rgba(0,0,0,.35); }
+    .audio-compile-spinner { width:42px; height:42px; margin:0 auto 16px; border:4px solid var(--border-color); border-top-color:var(--ntl-green); border-radius:50%; animation:ntlSpin .8s linear infinite; }
+    @keyframes ntlSpin { to { transform:rotate(360deg); } }
+    .audio-compile-track { height:9px; margin:18px 0 10px; overflow:hidden; border-radius:20px; background:var(--bg-date); }
+    .audio-compile-track > div { height:100%; width:0; background:var(--ntl-green); transition:width .2s ease; }
+  </style>
+</head>
+
+<body>
+  <div id="audioCompileOverlay" class="audio-compile-overlay" hidden role="status" aria-live="polite">
+    <div class="audio-compile-card">
+      <div class="audio-compile-spinner"></div>
+      <h2>Preparing tournament audio</h2>
+      <p id="audioCompileMessage" class="panel-help" style="margin-top:9px">Checking tournament schedule…</p>
+      <div class="audio-compile-track"><div id="audioCompileProgress"></div></div>
+      <strong id="audioCompilePercent">0%</strong>
+    </div>
+  </div>
+
+  <main class="app-container">
+    <header class="app-heading">
+      <h1>NTL Match Tools</h1>
+      <span>NOTTINGHAM TOUCH LEAGUES</span>
+    </header>
+
+
+    <section id="coinTossView" class="module-view" aria-label="Coin Toss">
+    <!-- =====================================================
+         MAIN DISPLAY: APP TITLE, DATE AND FIXTURE LIST
+         ===================================================== -->
+    <section class="recording-frame">
+      <header class="sticky-header">
+        <div class="header-left">
+          <h1>Nottingham Touch Leagues – Coin Toss</h1>
+          <div class="header-meta">
+            <span id="headerDate">Coin Toss Date:</span>
+            <span id="headerCompetition">Select a competition to begin</span>
+            <span id="headerDivisions"></span>
+          </div>
+        </div>
+        <div class="header-badge">NTL</div>
+      </header>
+
+      <div class="fixtures-viewport" id="fixturesViewport" aria-live="polite">
+        <div class="empty-state">Select a competition and divisions, then import fixtures.</div>
+      </div>
+    </section>
+
+    <!-- =====================================================
+         TOSS CONTROLS: FLIP, RESET, COPY AND DATE FILTERS
+         ===================================================== -->
+    <section class="panel controls-panel">
+      <div class="button-row">
+        <button class="btn-primary" id="btnFlipAnimated">Flip Coins</button>
+        <button class="btn-secondary" id="btnQuickFlip">Quick Flip</button>
+        <button class="btn-grey" id="btnResetToss">Reset Toss</button>
+        <button class="btn-outline" id="btnCopyResults">Copy Results</button>
+      </div>
+
+      <div class="filter-row">
+        <div>
+          <span class="control-label">Show fixtures:</span>
+          <div class="segmented-group" id="scopeGroup">
+            <button data-scope="next">Next Week</button>
+            <button data-scope="upcoming" class="active">All Upcoming</button>
+            <button data-scope="season">Whole Season</button>
+          </div>
+        </div>
+
+        <button class="btn-outline" id="btnToggleLabel">
+          Label: Tap Off Winner
+        </button>
+      </div>
+    </section>
+
+    <!-- =====================================================
+         AUTOMATED IMPORT: COMPETITION AND MULTI-DIVISION PICKER
+         ===================================================== -->
+    <section class="panel" id="autoImportPanel">
+      <div class="panel-heading">
+        <span>Import NTL Fixtures</span>
+        <span class="diagnostics-tag">Automated</span>
+      </div>
+
+      <p class="panel-help">
+        Choose a competition and one or more divisions. Importing replaces the currently displayed fixture list.
+      </p>
+
+      <div>
+        <label for="leagueSelect" class="control-label">Competition</label>
+        <select id="leagueSelect">
+          <option value="">Loading competitions…</option>
+        </select>
+      </div>
+
+      <div>
+        <span class="control-label">Divisions</span>
+        <div id="divisionOptions">Select a competition first.</div>
+      </div>
+
+      <div class="import-actions">
+        <button class="btn-primary" id="btnImportFixtures" disabled>Import Fixtures</button>
+        <button class="btn-outline" id="btnForceRefresh" type="button">Force Refresh</button>
+      </div>
+
+      <div id="importStatus" aria-live="polite">Checking saved fixture data…</div>
+    </section>
+
+    <!-- =====================================================
+         MANUAL INPUT: FALLBACK FOR OTHER LEAGUES
+         ===================================================== -->
+    <section class="panel">
+      <div class="input-header">
+        <label for="fixtureInput">Paste League Fixtures</label>
+        <button class="btn-grey" id="btnResetInput" type="button">Reset Input</button>
+      </div>
+      <p class="panel-help">Use this option for leagues that are not available through the automated NTL import.</p>
+      <textarea id="fixtureInput" placeholder="Paste fixtures copied from a league fixture table…"></textarea>
+    </section>
+
+    <!-- =====================================================
+         DIAGNOSTICS: CHECK DATA ACCESS AND SECURE RANDOMNESS
+         ===================================================== -->
+    <details class="diagnostics-panel" id="diagnosticsPanel">
+      <summary>
+        <span>System Diagnostics</span>
+        <span class="diagnostics-tag">Development</span>
+      </summary>
+
+      <div class="diagnostics-content">
+        <p>Checks the fixture database used by this app and the secure coin-toss random generator.</p>
+
+        <div class="diagnostic-row">
+          <span>Fixture database</span>
+          <span id="databaseStatus">Not tested</span>
+        </div>
+
+        <div class="diagnostic-row">
+          <span>Fixture records</span>
+          <span id="recordsStatus">Not tested</span>
+        </div>
+
+        <div class="diagnostic-row">
+          <span>Secure random generator</span>
+          <span id="randomStatus">Not tested</span>
+        </div>
+
+        <div class="diagnostic-row">
+          <span>Application persistence</span>
+          <span id="persistenceStatus">Not tested</span>
+        </div>
+
+        <button class="btn-primary" id="btnRunDiagnostics">Run Diagnostics</button>
+        <div id="diagnosticOutput" aria-live="polite">Diagnostics have not been run.</div>
+      </div>
+    </details>
+    </section>
+
+    <section id="tournamentTimerView" class="module-view" aria-label="Tournament Timer" hidden>
+      <nav class="timer-primary-nav" aria-label="Tournament timer sections">
+        <div class="timer-primary-tabs">
+          <button type="button" class="active" data-timer-tab="setup">Set-up</button>
+          <button type="button" data-timer-tab="live">Timer</button>
+        </div>
+        <button type="button" class="settings-cog" id="btnOpenSettings" aria-label="Open settings" title="Settings">&#9881;</button>
+      </nav>
+      <section id="timerLiveTab" class="timer-tab" hidden>
+        <div class="panel" id="timerIdlePanel">
+          <h2>Tournament timer ready</h2>
+          <p class="panel-help">Review your saved configuration below. You can start the tournament here or change the settings.</p>
+          <div id="liveSetupSummary" class="config-summary"></div>
+          <div style="display:flex;gap:10px;flex-wrap:wrap">
+            <button type="button" class="btn-primary" id="btnStartTournamentLive">Start tournament</button>
+            <button type="button" class="btn-outline" id="btnOpenTimerSettings">Edit settings</button>
+          </div>
+        </div>
+        <div class="panel" id="timerLivePanel" hidden style="margin-top:16px">
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap"><span class="diagnostics-tag" id="liveStatus">READY</span><strong id="liveSlot">FIXTURE TIME SLOT 1 OF 1</strong></div>
+          <div style="text-align:center;padding:28px 8px 22px">
+            <div id="livePhase" style="font-size:1.05rem;font-weight:800;letter-spacing:.12em;margin-bottom:8px">READY</div>
+            <div id="liveClock" style="font-size:clamp(4rem,18vw,8rem);font-weight:800;line-height:1;font-variant-numeric:tabular-nums">00:00</div>
+            <div id="liveClockCaption" class="small muted" style="margin-top:8px">ELAPSED PLAYING TIME</div>
+          </div>
+          <div style="border-top:1px solid var(--border,#ddd);padding-top:14px;display:flex;justify-content:space-between;align-items:center;gap:12px"><div><div class="small muted">NEXT FIXTURE TIME SLOT</div><strong id="liveNextSlot">—</strong></div><div id="liveNextCountdown" style="font-size:1.5rem;font-weight:750;font-variant-numeric:tabular-nums">—</div></div>
+          <div id="liveControlRow" style="display:flex;gap:10px;flex-wrap:wrap;margin-top:18px"><button type="button" class="btn-outline" id="btnCancelTimer">Cancel tournament</button></div>
+          <div id="liveCompletionActions" hidden style="display:flex;gap:10px;flex-wrap:wrap;margin-top:18px"><button type="button" class="btn-primary" id="btnCloseCompleted">Close</button></div>
+          <p class="small muted" id="liveRecoveryNote" style="margin-top:12px">Audio is pre-scheduled as one continuous Web Audio programme. Background playback must be validated on each supported device/browser.</p>
+        </div>
+      </section>
+      <section id="timerSetupTab" class="timer-tab">
+        <div class="panel" id="timerSetupPanel">
+          <h2>Set up tournament timer</h2>
+          <p class="panel-help">Configure one match format and the number of fixture time slots. The timer repeats that format automatically.</p>
+          <div class="setup-grid">
+            <div class="setup-field"><label class="control-label" for="setupHalves">Match format</label><select id="setupHalves" class="form-control"><option value="2">Two halves</option><option value="1">Single half</option></select></div>
+            <div class="setup-field"><label class="control-label" for="setupDuration">Playing time (minutes per half)</label><input id="setupDuration" class="form-control" type="number" min="1" max="120" step="1" value="10"></div>
+            <div class="setup-field">
+              <label class="control-label" for="setupHalfTime">Half-time</label>
+              <input id="setupHalfTime" type="range" min="2" max="5" step="1" value="2">
+              <div class="range-value"><span>Duration</span><output id="setupHalfTimeValue" for="setupHalfTime">2 minutes</output></div>
+            </div>
+            <div class="setup-field">
+              <label class="control-label" for="setupInterval">Interval between fixture slots</label>
+              <input id="setupInterval" type="range" min="5" max="20" step="1" value="5">
+              <div class="range-value"><span>Duration</span><output id="setupIntervalValue" for="setupInterval">5 minutes</output></div>
+            </div>
+            <div class="setup-field"><label class="control-label" for="setupSlots">Time Slots</label><input id="setupSlots" class="form-control" type="number" min="1" max="100" step="1" value="1"></div>
+            <div class="setup-field"><label class="control-label" for="setupAudioMode">Audio mode</label><select id="setupAudioMode" class="form-control"><option value="announced">Announced Fixtures</option><option value="hooters-only">Hooters Only</option></select></div>
+          </div>
+          <p id="setupValidation" class="small muted" aria-live="polite">Settings are saved automatically. Confirm them to review your tournament before starting.</p>
+          <div style="display:flex;gap:10px;flex-wrap:wrap;margin-top:12px"><button type="button" class="btn-primary" id="btnConfirmTimerSetup">Confirm settings</button></div>
+        </div>
+
+      </section>
+    </section>
+  </main>
+
+  <nav class="app-bottom-nav" aria-label="Application sections">
+    <button type="button" id="navCoinToss" aria-controls="coinTossView" aria-selected="true">
+      <span class="bottom-nav-icon" aria-hidden="true">&#9678;</span><span>Coin Toss</span>
+    </button>
+    <button type="button" class="active" id="navTournamentTimer" aria-controls="tournamentTimerView" aria-selected="false">
+      <span class="bottom-nav-icon" aria-hidden="true">&#9201;</span><span>Tournament Timer</span>
+    </button>
+  </nav>
+
+  <dialog id="settingsDialog" class="settings-dialog" aria-labelledby="settingsDialogTitle">
+    <div class="settings-dialog-header">
+      <h2 id="settingsDialogTitle">Settings</h2>
+      <button type="button" id="btnCloseSettings" class="settings-close" aria-label="Close settings">&#10005;</button>
+    </div>
+    <div class="settings-dialog-content">
+      <div class="settings-section-nav" role="tablist" aria-label="Settings sections">
+        <button type="button" class="active" data-settings-section="sound">Audio & Sound Check</button>
+        <button type="button" data-settings-section="history">History</button>
+      </div>
+      <section id="settingsSoundSection" class="settings-section">
+        <div class="panel"><h3>Audio settings</h3><p class="panel-help">Choose the audio mode used by the tournament timer. The active tournament retains the mode selected when it was started.</p><p class="small muted">Change the audio mode in Set-up before starting a tournament.</p></div>
+        <div class="panel" id="soundCheckPanel">
+          <h2>Sound Check</h2>
+        <p id="soundCheckStatus" aria-live="polite">Ready. Tap a test to begin.</p>
+        <div class="form-row" style="display:flex;gap:10px;flex-wrap:wrap;margin:12px 0">
+          <label for="soundCheckMode">Audio mode</label>
+          <select id="soundCheckMode" class="form-control">
+            <option value="announced">Announced Fixtures</option>
+            <option value="hooters-only">Hooters Only</option>
+          </select>
+        </div>
+        <div style="display:flex;gap:10px;flex-wrap:wrap">
+          <button type="button" class="btn-primary" id="btnSoundCheckFull">Quick Sound Check</button>
+          <button type="button" class="btn-secondary" id="btnSoundCheckHooter">Hooter Only</button>
+          <button type="button" class="btn-secondary" id="btnSoundCheckValidate">Sequence Validation</button>
+          <button type="button" class="btn-secondary" id="btnSoundCheckStop">Stop</button>
+        </div>
+        <div id="soundCheckReport" aria-live="polite" style="margin-top:14px">No tests run yet.</div>
+        <p class="small muted" style="margin-top:12px">Quick Sound Check plays the real audio files with shortened gaps so you can check volume. Sequence Validation checks the real event scheduler's timing, order and game rules. Neither test changes tournament settings or history. The app can report playback completion, but you must confirm that sound is audible through your speaker.</p>
+        </div>      </section>
+      <section id="settingsHistorySection" class="settings-section" hidden>
+        <div class="panel"><h3>Tournament history</h3><p class="panel-help">The current session event log is shown here. Completed sessions remain in application history.</p><div id="timerHistoryOutput" aria-live="polite">No timer events recorded yet.</div></div>
+      </section>
+    </div>
+  </dialog>
+
+  <script>
+    /* =========================================================
+       1. APP SETTINGS AND SHARED STATE
+       ========================================================= */
+
+    const DATA_URL = "./data/fixtures.json";
+    const CACHE_KEY = "ntlFixtureDatabase_v1";
+
+    // Browser cache is reused until the next Tuesday 00:00 UTC.
+    // The GitHub Actions workflow must also run at 00:00 UTC Tuesday.
+    const CACHE_REFRESH_INTERVAL_DAYS = 7;
+
+    const NOW = new Date();
+    const CUTOFF_DATE = new Date(NOW.getFullYear(), NOW.getMonth(), NOW.getDate());
+    const MONTH_NAMES = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+    const CURRENT_DATE_STR =
+      `${String(CUTOFF_DATE.getDate()).padStart(2, "0")} ${MONTH_NAMES[CUTOFF_DATE.getMonth()]} ${CUTOFF_DATE.getFullYear()}`;
+
+    let fixtureDatabase = [];
+    let allParsedFixtures = [];
+    let visibleFixtures = [];
+    let currentScope = "upcoming";
+    let winnerLabelMode = "Tap Off Winner";
+    let isAnimating = false;
+    let currentCompetition = "";
+    let currentDivisions = [];
+
+    /* =========================================================
+       1A. SHARED APPLICATION PERSISTENCE FOUNDATION
+       ========================================================= */
+
+    // Keep module data in separate IndexedDB records so one module cannot
+    // overwrite another module's state. The fixture JSON cache remains separate.
+    const APP_DB_NAME = "ntlApplication";
+    const APP_DB_VERSION = 2;
+    let appDatabasePromise = null;
+
+    function openAppDatabase() {
+      if (!("indexedDB" in window)) {
+        return Promise.reject(new Error("IndexedDB is not available in this browser."));
+      }
+
+      if (appDatabasePromise) return appDatabasePromise;
+
+      appDatabasePromise = new Promise((resolve, reject) => {
+        const request = indexedDB.open(APP_DB_NAME, APP_DB_VERSION);
+
+        request.onupgradeneeded = event => {
+          const database = event.target.result;
+
+          if (!database.objectStoreNames.contains("moduleState")) {
+            database.createObjectStore("moduleState", { keyPath: "module" });
+          }
+
+          if (!database.objectStoreNames.contains("appMeta")) {
+            database.createObjectStore("appMeta", { keyPath: "key" });
+          }
+
+          if (!database.objectStoreNames.contains("sessionHistory")) {
+            database.createObjectStore("sessionHistory", { keyPath: "id" });
+          }
+        };
+
+        request.onsuccess = () => {
+          const database = request.result;
+          database.onversionchange = () => database.close();
+          resolve(database);
+        };
+
+        request.onerror = () => reject(request.error || new Error("Unable to open application storage."));
+        request.onblocked = () => reject(new Error("Application storage upgrade is blocked by another open tab."));
+      }).catch(error => {
+        // Allow a later retry if opening the database initially fails.
+        appDatabasePromise = null;
+        throw error;
+      });
+
+      return appDatabasePromise;
+    }
+
+    function runAppStoreRequest(storeName, mode, makeRequest) {
+      return openAppDatabase().then(database => new Promise((resolve, reject) => {
+        const transaction = database.transaction(storeName, mode);
+        const store = transaction.objectStore(storeName);
+        let request;
+
+        try {
+          request = makeRequest(store);
+        } catch (error) {
+          reject(error);
+          return;
+        }
+
+        let requestResult;
+        request.onsuccess = () => { requestResult = request.result; };
+        request.onerror = () => reject(request.error || new Error("Application storage request failed."));
+        transaction.oncomplete = () => resolve(requestResult);
+        transaction.onerror = () => reject(transaction.error || new Error("Application storage transaction failed."));
+        transaction.onabort = () => reject(transaction.error || new Error("Application storage transaction was aborted."));
+      }));
+    }
+
+    // Storage policy: overwrite one current-state record per module; completed
+    // history is separately retained for 30 days and capped at 5 MB.
+    const STORAGE_POLICY = Object.freeze({
+      maxModuleStateBytes: 1024 * 1024,
+      maxHistoryBytes: 5 * 1024 * 1024,
+      historyRetentionDays: 30
+    });
+
+    function approximateBytes(value) {
+      return new Blob([JSON.stringify(value)]).size;
+    }
+
+    const AppPersistence = Object.freeze({
+      saveModuleState(moduleName, state) {
+        if (!["coinToss", "tournamentTimer"].includes(moduleName)) {
+          return Promise.reject(new Error(`Unknown application module: ${moduleName}`));
+        }
+        if (approximateBytes(state) > STORAGE_POLICY.maxModuleStateBytes) {
+          return Promise.reject(new Error(`Module state exceeds ${STORAGE_POLICY.maxModuleStateBytes} byte limit.`));
+        }
+        return runAppStoreRequest("moduleState", "readwrite", store =>
+          store.put({ module: moduleName, state, savedAt: Date.now() })
+        );
+      },
+
+      loadModuleState(moduleName) {
+        if (!["coinToss", "tournamentTimer"].includes(moduleName)) {
+          return Promise.reject(new Error(`Unknown application module: ${moduleName}`));
+        }
+        return runAppStoreRequest("moduleState", "readonly", store => store.get(moduleName));
+      },
+
+      saveMeta(key, value) {
+        return runAppStoreRequest("appMeta", "readwrite", store =>
+          store.put({ key, value, savedAt: Date.now() })
+        );
+      },
+
+      loadMeta(key) {
+        return runAppStoreRequest("appMeta", "readonly", store => store.get(key));
+      },
+
+      deleteMeta(key) {
+        return runAppStoreRequest("appMeta", "readwrite", store => store.delete(key));
+      },
+
+      async saveCompletedSession(session) {
+        const record = { ...session, completedAt: session.completedAt || Date.now() };
+        const uniqueId = (crypto.randomUUID && crypto.randomUUID()) || `${record.completedAt}-${Math.random().toString(36).slice(2)}`;
+        record.id = record.id || `session-${uniqueId}`;
+        if (approximateBytes(record) > STORAGE_POLICY.maxHistoryBytes) {
+          throw new Error("Completed session is too large to store.");
+        }
+        await runAppStoreRequest("sessionHistory", "readwrite", store => store.put(record));
+        await this.cleanup();
+        return record.id;
+      },
+
+      async loadSessionHistory() {
+        return runAppStoreRequest("sessionHistory", "readonly", store => store.getAll());
+      },
+
+      async cleanup() {
+        const history = await this.loadSessionHistory();
+        const cutoff = Date.now() - STORAGE_POLICY.historyRetentionDays * 24 * 60 * 60 * 1000;
+        const ordered = history.sort((a, b) => (a.completedAt || 0) - (b.completedAt || 0));
+        let totalBytes = ordered.reduce((sum, item) => sum + approximateBytes(item), 0);
+        const removeIds = [];
+        for (const item of ordered) {
+          if ((item.completedAt || 0) < cutoff || totalBytes > STORAGE_POLICY.maxHistoryBytes) {
+            removeIds.push(item.id);
+            totalBytes -= approximateBytes(item);
+          }
+        }
+        for (const id of removeIds) {
+          await runAppStoreRequest("sessionHistory", "readwrite", store => store.delete(id));
+        }
+        return { removed: removeIds.length, remaining: history.length - removeIds.length, bytes: totalBytes };
+      },
+
+      async test() {
+        const testKey = "__persistence_diagnostic__";
+        const testValue = `test-${Date.now()}`;
+        await this.saveMeta(testKey, testValue);
+        const stored = await this.loadMeta(testKey);
+        await this.deleteMeta(testKey);
+        if (stored?.value !== testValue) throw new Error("Saved data could not be read back correctly.");
+        const cleanup = await this.cleanup();
+        return { passed: true, cleanup };
+      }
+    });
+
+    // Expose a small, stable application interface for the modules added later.
+    window.NTLApp = Object.freeze({
+      version: APP_DB_VERSION,
+      persistence: AppPersistence
+    });
+
+
+    /* =========================================================
+       TOURNAMENT TIMER ENGINE — STAGE 4
+       UI-independent, timestamp-based and isolated from Coin Toss.
+       ========================================================= */
+    const TournamentTimerEngine = (() => {
+      const STORAGE_MODULE = "tournamentTimer";
+      const listeners = new Set();
+      let state = {
+        schemaVersion: 1,
+        status: "idle",
+        scheduleMode: "sequential",
+        audioMode: "announced",
+        resultRequiredIntervalSeconds: 600,
+        games: [],
+        currentGameIndex: 0,
+        currentPhaseIndex: 0,
+        phases: [],
+        startedAt: null,
+        pausedAt: null,
+        pausedTotalMs: 0,
+        phaseStartedAt: null,
+        phaseEndsAt: null,
+        lastEvent: null,
+        eventLog: [],
+        updatedAt: Date.now()
+      };
+      let transitionPromise = Promise.resolve();
+
+      const clone = value => JSON.parse(JSON.stringify(value));
+      const seconds = value => Math.max(0, Number(value) || 0);
+      const now = () => Date.now();
+      const emit = () => { const snapshot = getSnapshot(); listeners.forEach(fn => { try { fn(snapshot); } catch (error) { console.warn("Timer listener error:", error); } }); };
+      const log = (type, detail = {}) => {
+        const event = { type, at: now(), gameIndex: state.currentGameIndex, phaseIndex: state.currentPhaseIndex, ...detail };
+        state.eventLog.push(event);
+        state.lastEvent = event;
+        state.updatedAt = event.at;
+      };
+
+      function validateGame(game, index, audioMode = "announced") {
+        if (!game || typeof game !== "object") throw new Error(`Game ${index + 1} is invalid.`);
+        const halves = Number(game.halves ?? 2);
+        if (![1, 2].includes(halves)) throw new Error(`Game ${index + 1}: halves must be 1 or 2.`);
+        const halfDurationSeconds = seconds(game.halfDurationSeconds);
+        if (!halfDurationSeconds) throw new Error(`Game ${index + 1}: half duration must be greater than zero.`);
+        const halfTimeSeconds = seconds(game.halfTimeSeconds);
+        if (halves === 2 && !halfTimeSeconds) throw new Error(`Game ${index + 1}: half-time must be greater than zero for a two-half game.`);
+        if (halves === 2 && audioMode === "announced" && halfTimeSeconds < 120) {
+          throw new Error(`Game ${index + 1}: Announced Fixtures requires at least 2 minutes (120 seconds) of half-time.`);
+        }
+        return {
+          id: String(game.id || `game-${index + 1}`),
+          fixtureId: game.fixtureId == null ? null : String(game.fixtureId),
+          label: String(game.label || `Game ${index + 1}`),
+          court: game.court == null ? null : String(game.court),
+          mode: game.mode === "touchdown-turnaround" ? "touchdown-turnaround" : "traditional",
+          halves,
+          halfDurationSeconds,
+          halfTimeSeconds: halves === 2 ? halfTimeSeconds : 0,
+          intervalAfterSeconds: seconds(game.intervalAfterSeconds),
+          preGameWarningSeconds: seconds(game.preGameWarningSeconds ?? 65) || 65,
+          scheduledStartAt: game.scheduledStartAt == null || game.scheduledStartAt === ""
+            ? null
+            : (Number.isFinite(Number(game.scheduledStartAt)) ? Number(game.scheduledStartAt) : Date.parse(game.scheduledStartAt)),
+          resultRequired: Boolean(game.resultRequired)
+        };
+      }
+
+      function makePhases(game) {
+        const phases = [];
+        if (state.audioMode === "announced" && game.preGameWarningSeconds > 0) {
+          phases.push({ type: "pre-game-warning", label: "Pre-game warning", durationSeconds: game.preGameWarningSeconds });
+        }
+        phases.push({ type: "half-1", label: game.halves === 1 ? "Game" : "First half", durationSeconds: game.halfDurationSeconds });
+        if (game.halves === 2) {
+          phases.push({ type: "half-time", label: "Half-time", durationSeconds: game.halfTimeSeconds });
+          phases.push({ type: "half-2", label: "Second half", durationSeconds: game.halfDurationSeconds });
+        }
+        if (game.resultRequired) {
+          // Fixed match procedure: after normal playing time ends (whether
+          // one or two halves), allow one minute for the transition,
+          // followed by two minutes of extra time.
+          // These timings are deliberately not user-configurable.
+          phases.push({ type: "result-interval", label: "Result transition", durationSeconds: 60 });
+          phases.push({ type: "extra-time", label: "Extra time", durationSeconds: 120 });
+        }
+        // Result-required games use their own recovery interval after every
+        // completed RR game. Ordinary games retain their individual interval.
+        const intervalSeconds = game.resultRequired
+          ? state.resultRequiredIntervalSeconds
+          : game.intervalAfterSeconds;
+        if (intervalSeconds > 0) {
+          phases.push({
+            type: game.resultRequired ? "result-required-interval" : "between-games",
+            label: game.resultRequired ? "Result-required recovery interval" : "Between-game interval",
+            durationSeconds: intervalSeconds
+          });
+        }
+        return phases;
+      }
+
+      function rebuildPhases() {
+        state.phases = state.games[state.currentGameIndex] ? makePhases(state.games[state.currentGameIndex]) : [];
+      }
+
+      async function persist() {
+        state.updatedAt = now();
+        await AppPersistence.saveModuleState(STORAGE_MODULE, clone(state));
+      }
+
+      function elapsedAt(timestamp) {
+        if (!state.phaseStartedAt) return 0;
+        const end = state.pausedAt || timestamp;
+        return Math.max(0, end - state.phaseStartedAt);
+      }
+
+      function getSnapshot() {
+        const game = state.games[state.currentGameIndex] || null;
+        const phase = state.phases[state.currentPhaseIndex] || null;
+        const timestamp = now();
+        const durationMs = phase ? phase.durationSeconds * 1000 : 0;
+        const elapsedMs = state.status === "paused" ? elapsedAt(timestamp) : (state.status === "running" ? elapsedAt(timestamp) : 0);
+        return {
+          status: state.status,
+          scheduleMode: state.scheduleMode,
+          audioMode: state.audioMode || "announced",
+          resultRequiredIntervalSeconds: state.resultRequiredIntervalSeconds,
+          nextScheduledStartAt: game?.scheduledStartAt ?? null,
+          game: game ? clone(game) : null,
+          gameIndex: state.currentGameIndex,
+          gameCount: state.games.length,
+          phase: phase ? clone(phase) : null,
+          phaseIndex: state.currentPhaseIndex,
+          remainingMs: phase ? Math.max(0, durationMs - elapsedMs) : 0,
+          elapsedMs,
+          phaseDurationMs: durationMs,
+          phaseStartedAt: state.phaseStartedAt,
+          phaseEndsAt: state.phaseEndsAt,
+          eventLog: clone(state.eventLog),
+          updatedAt: state.updatedAt
+        };
+      }
+
+      // Read-only audio timeline derived from the same phase definitions used
+      // by start(), advancePhase() and tick(). Offsets are relative to the
+      // first phase start; no second duration/cursor model is maintained.
+      function getProgrammeTimeline() {
+        if (!state.games.length) throw new Error("Configure the tournament schedule before compiling audio.");
+        if (state.scheduleMode !== "sequential") {
+          throw new Error("The current audio programme supports sequential fixture schedules only.");
+        }
+        const timeline = [];
+        let offsetMs = 0;
+        state.games.forEach((game, gameIndex) => {
+          const phases = makePhases(game);
+          phases.forEach((phase, phaseIndex) => {
+            const durationMs = phase.durationSeconds * 1000;
+            timeline.push({
+              gameIndex, phaseIndex, game: clone(game), phase: clone(phase),
+              startOffsetMs: offsetMs, endOffsetMs: offsetMs + durationMs, durationMs
+            });
+            offsetMs += durationMs;
+          });
+        });
+        return timeline;
+      }
+
+      async function configure(games, options = {}) {
+        if (state.status === "running" || state.status === "paused") throw new Error("Cancel the active timer before changing its schedule.");
+        if (!Array.isArray(games) || games.length === 0) throw new Error("Add at least one game to the schedule.");
+        const audioMode = options.audioMode === "hooters-only" ? "hooters-only" : "announced";
+        const validatedGames = games.map((game, index) => validateGame(game, index, audioMode));
+        const scheduleMode = options.scheduleMode === "clock" ? "clock" : "sequential";
+        if (scheduleMode === "clock") {
+          validatedGames.forEach((game, index) => {
+            if (!Number.isFinite(game.scheduledStartAt)) {
+              throw new Error(`Game ${index + 1}: a valid scheduledStartAt is required for clock scheduling.`);
+            }
+            if (index > 0 && game.scheduledStartAt <= validatedGames[index - 1].scheduledStartAt) {
+              throw new Error("Clock-scheduled games must have strictly increasing start times.");
+            }
+          });
+        }
+        state = {
+          ...state,
+          status: "idle",
+          scheduleMode,
+          audioMode,
+          resultRequiredIntervalSeconds: seconds(options.resultRequiredIntervalSeconds ?? 600),
+          games: validatedGames,
+          currentGameIndex: 0,
+          currentPhaseIndex: 0,
+          phases: [],
+          startedAt: null,
+          pausedAt: null,
+          pausedTotalMs: 0,
+          phaseStartedAt: null,
+          phaseEndsAt: null,
+          eventLog: [],
+          lastEvent: null
+        };
+        rebuildPhases();
+        log("schedule-configured", { games: state.games.length, scheduleMode: state.scheduleMode, audioMode: state.audioMode });
+        await persist(); emit();
+        return getSnapshot();
+      }
+
+      async function allocateFixtures(fixtures, courts) {
+        if (!Array.isArray(fixtures) || !Array.isArray(courts) || !courts.length) throw new Error("Provide fixtures and at least one court.");
+        const assignments = fixtures.map((fixture, index) => ({
+          id: String(fixture.id || fixture.fixtureId || `fixture-${index + 1}`),
+          fixtureId: String(fixture.id || fixture.fixtureId || `fixture-${index + 1}`),
+          label: fixture.label || [fixture.teamA, fixture.teamB].filter(Boolean).join(" vs ") || `Fixture ${index + 1}`,
+          court: String(courts[index % courts.length])
+        }));
+        log("fixtures-allocated", { fixtureCount: assignments.length, courts: courts.map(String) });
+        state.updatedAt = now();
+        return assignments;
+      }
+
+      async function start() {
+        if (!state.games.length) throw new Error("Configure the tournament schedule before starting.");
+        if (state.status !== "idle" && state.status !== "completed") throw new Error("Timer can only be started from an idle or completed state.");
+        state.currentGameIndex = 0; state.currentPhaseIndex = 0; rebuildPhases();
+        state.status = "running"; state.startedAt = now(); state.pausedAt = null; state.pausedTotalMs = 0;
+        const firstGame = state.games[0];
+        if (state.scheduleMode === "clock" && firstGame.scheduledStartAt > state.startedAt) {
+          state.phases.unshift({
+            type: "scheduled-wait",
+            label: "Waiting for scheduled start",
+            durationSeconds: Math.ceil((firstGame.scheduledStartAt - state.startedAt) / 1000)
+          });
+        }
+        const phase = state.phases[0];
+        state.phaseStartedAt = state.startedAt;
+        state.phaseEndsAt = phase.type === "scheduled-wait" ? firstGame.scheduledStartAt : state.phaseStartedAt + phase.durationSeconds * 1000;
+        log("timer-started", { phase: phase.type }); await persist(); emit(); return getSnapshot();
+      }
+
+      async function pause() {
+        if (state.status !== "running") throw new Error("Only a running timer can be paused.");
+        await tick(); state.pausedAt = now(); state.status = "paused"; state.phaseEndsAt = state.phaseStartedAt + state.phases[state.currentPhaseIndex].durationSeconds * 1000;
+        log("timer-paused"); await persist(); emit(); return getSnapshot();
+      }
+
+      async function resume() {
+        if (state.status !== "paused") throw new Error("Only a paused timer can be resumed.");
+        const pauseDuration = now() - state.pausedAt; state.phaseStartedAt += pauseDuration; state.pausedTotalMs += pauseDuration; state.pausedAt = null; state.status = "running";
+        state.phaseEndsAt = state.phaseStartedAt + state.phases[state.currentPhaseIndex].durationSeconds * 1000;
+        log("timer-resumed"); await persist(); emit(); return getSnapshot();
+      }
+
+      async function advancePhase() {
+        if (state.status !== "running") return getSnapshot();
+        const current = state.phases[state.currentPhaseIndex];
+        log("phase-completed", { phase: current?.type });
+        if (state.currentPhaseIndex < state.phases.length - 1) {
+          state.currentPhaseIndex++;
+        } else if (state.currentGameIndex < state.games.length - 1) {
+          const previousGame = state.games[state.currentGameIndex];
+          state.currentGameIndex++;
+          state.currentPhaseIndex = 0;
+          rebuildPhases();
+          const nextGame = state.games[state.currentGameIndex];
+          if (state.scheduleMode === "clock" && nextGame.scheduledStartAt > (state.phaseEndsAt || now())) {
+            state.phases.unshift({
+              type: "scheduled-wait",
+              label: "Waiting for scheduled start",
+              durationSeconds: Math.ceil((nextGame.scheduledStartAt - (state.phaseEndsAt || now())) / 1000)
+            });
+          }
+        } else {
+          state.status = "completed"; state.phaseStartedAt = null; state.phaseEndsAt = null;
+          log("tournament-completed");
+          await AppPersistence.saveCompletedSession({ type: "tournament-timer", startedAt: state.startedAt, completedAt: now(), games: state.games, eventLog: state.eventLog });
+          await persist(); emit(); return getSnapshot();
+        }
+        const next = state.phases[state.currentPhaseIndex];
+        state.phaseStartedAt = state.phaseEndsAt || now();
+        if (next.type === "scheduled-wait") {
+          state.phaseEndsAt = state.games[state.currentGameIndex].scheduledStartAt;
+        } else {
+          state.phaseEndsAt = state.phaseStartedAt + next.durationSeconds * 1000;
+        }
+        log("phase-started", { phase: next.type, scheduledAt: next.type === "scheduled-wait" ? state.phaseEndsAt : null });
+        await persist(); emit();
+        return getSnapshot();
+      }
+
+      async function tick() {
+        transitionPromise = transitionPromise.then(async () => {
+          if (state.status !== "running") return getSnapshot();
+          // Catch up across multiple phases if the browser was suspended.
+          while (state.status === "running" && state.phaseEndsAt != null && now() >= state.phaseEndsAt) {
+            await advancePhase();
+          }
+          emit(); return getSnapshot();
+        });
+        return transitionPromise;
+      }
+
+      async function cancel() {
+        if (state.status === "idle") return getSnapshot();
+        log("timer-cancelled"); state.status = "idle"; state.startedAt = null; state.pausedAt = null; state.phaseStartedAt = null; state.phaseEndsAt = null; state.currentGameIndex = 0; state.currentPhaseIndex = 0; rebuildPhases();
+        await persist(); emit(); return getSnapshot();
+      }
+
+      async function restore() {
+        const record = await AppPersistence.loadModuleState(STORAGE_MODULE);
+        if (!record?.state || record.state.schemaVersion !== 1) return getSnapshot();
+        state = record.state;
+        if (!["announced", "hooters-only"].includes(state.audioMode)) state.audioMode = "announced";
+        if (state.status === "running" && state.phaseEndsAt != null) await tick();
+        emit(); return getSnapshot();
+      }
+
+      function subscribe(listener) { if (typeof listener !== "function") throw new Error("Listener must be a function."); listeners.add(listener); return () => listeners.delete(listener); }
+      function getEventLog() { return clone(state.eventLog); }
+
+      return Object.freeze({ configure, allocateFixtures, start, pause, resume, cancel, tick, restore, subscribe, getSnapshot, getProgrammeTimeline, getEventLog, validateGame });
+    })();
+
+
+    /* =========================================================
+       TOURNAMENT AUDIO CONTROLLER — STAGE 4.2 AUDIO MODES
+       Audio follows absolute timer timestamps. It never drives
+       or changes the timer engine.
+       ========================================================= */
+    const TournamentAudioController = (() => {
+      const AUDIO_PATHS = {
+        warning60: "audio/warning-60.mp3",
+        fieldCall: "audio/field-of-play.mp3",
+        warning30: "audio/warning-30.mp3",
+        standby: "audio/standby.mp3",
+        hooter: "audio/hooter.mp3"
+      };
+
+      const FIRED_KEY = "ntlTournamentAudioFiredV2";
+      const WARNING_60_CLIP_MS = 3474;
+      const WARNING_60_LEAD_MS = 60000;
+      const LATE_EVENT_LIMIT_MS = 2500;
+
+      let enabled = true;
+      let unlocked = false;
+      let active = false;
+      let fired = new Set();
+      let pendingEvents = new Map();
+      let audioElements = {};
+      let pollHandle = null;
+      let unsubscribe = null;
+      let lastSnapshot = null;
+      let unlockListenerInstalled = false;
+      let soundCheckRunId = 0;
+      let soundCheckAbort = false;
+      let soundCheckBusy = false;
+      let soundCheckLog = [];
+      let playbackQueue = Promise.resolve();
+
+      function readFired() {
+        try {
+          fired = new Set(JSON.parse(localStorage.getItem(FIRED_KEY) || "[]"));
+        } catch (_) {
+          fired = new Set();
+        }
+      }
+
+      function persistFired() {
+        try {
+          localStorage.setItem(FIRED_KEY, JSON.stringify([...fired].slice(-500)));
+        } catch (error) {
+          console.warn("Tournament audio history could not be saved:", error);
+        }
+      }
+
+      // Use ONE persistent HTMLAudioElement for every clip. iOS Safari can
+      // reject playback when a different Audio element is created and played
+      // later outside the original user gesture. Reusing the same element
+      // keeps the playback permission associated with the organiser's tap.
+      let sharedAudioElement = null;
+
+      function configure(paths = {}) {
+        Object.keys(AUDIO_PATHS).forEach(key => {
+          if (typeof paths[key] === "string" && paths[key].trim()) {
+            AUDIO_PATHS[key] = paths[key].trim();
+          }
+        });
+        if (sharedAudioElement) {
+          try { sharedAudioElement.pause(); sharedAudioElement.src = AUDIO_PATHS.hooter; sharedAudioElement.load(); } catch (_) {}
+        }
+        return getStatus();
+      }
+
+      function ensureAudio() {
+        if (typeof Audio === "undefined") return;
+        if (!sharedAudioElement) {
+          sharedAudioElement = new Audio();
+          sharedAudioElement.preload = "auto";
+          sharedAudioElement.playsInline = true;
+        }
+        Object.keys(AUDIO_PATHS).forEach(key => { audioElements[key] = sharedAudioElement; });
+      }
+
+      function unlock() {
+        // Call from a direct user interaction. iOS Safari requires this
+        // gesture before it will allow later scheduled audio playback.
+        ensureAudio();
+        const element = audioElements.hooter || new Audio();
+        const wasMuted = element.muted;
+        const previousVolume = element.volume;
+
+        element.muted = true;
+        element.volume = 0;
+
+        let attempt;
+        try {
+          attempt = element.play();
+        } catch (error) {
+          element.muted = wasMuted;
+          element.volume = previousVolume;
+          return Promise.resolve(false);
+        }
+
+        if (attempt && typeof attempt.then === "function") {
+          return attempt.then(() => {
+            element.pause();
+            try { element.currentTime = 0; } catch (_) {}
+            element.muted = wasMuted;
+            element.volume = previousVolume;
+            unlocked = true;
+            return true;
+          }).catch(() => {
+            element.muted = wasMuted;
+            element.volume = previousVolume;
+            return false;
+          });
+        }
+
+        element.pause();
+        element.muted = wasMuted;
+        element.volume = previousVolume;
+        unlocked = true;
+        return Promise.resolve(true);
+      }
+
+      function installUnlockGesture() {
+        if (unlockListenerInstalled || typeof document === "undefined") return;
+        unlockListenerInstalled = true;
+
+        const tryUnlock = () => {
+          unlock().then(success => {
+            if (success) {
+              document.removeEventListener("pointerdown", tryUnlock, true);
+              document.removeEventListener("touchstart", tryUnlock, true);
+              document.removeEventListener("click", tryUnlock, true);
+            }
+          });
+        };
+
+        // Any first tap/click in the app can unlock audio. No extra setup
+        // screen is required; the listener removes itself after success.
+        document.addEventListener("pointerdown", tryUnlock, true);
+        document.addEventListener("touchstart", tryUnlock, true);
+        document.addEventListener("click", tryUnlock, true);
+      }
+
+      function addEvents(events) {
+        events.forEach(event => {
+          if (!fired.has(event.id)) pendingEvents.set(event.id, event);
+        });
+      }
+
+      function scheduleFor(snapshot) {
+        const phase = snapshot?.phase?.type;
+        const game = snapshot?.game;
+        const gameId = game?.id || `game-${snapshot?.gameIndex ?? 0}`;
+        const audioMode = snapshot?.audioMode === "hooters-only" ? "hooters-only" : "announced";
+        const events = [];
+
+        if (!Number.isFinite(snapshot?.phaseEndsAt)) return events;
+
+        // Work out the next start of play. In announced mode the warning
+        // phase/half-time phase schedules the complete sequence backwards
+        // from that absolute start timestamp.
+        let playStartAt = null;
+        let playPhase = null;
+
+        if (phase === "pre-game-warning") {
+          playStartAt = snapshot.phaseEndsAt;
+          playPhase = "half-1";
+        } else if (phase === "half-time" && game?.halves === 2) {
+          playStartAt = snapshot.phaseEndsAt;
+          playPhase = "half-2";
+        } else if (audioMode === "hooters-only" && phase === "half-1") {
+          // Hooters-only mode has no pre-game warning phase. Use the actual
+          // start timestamp of the first playing half instead.
+          playStartAt = snapshot.phaseStartedAt;
+          playPhase = "half-1";
+        }
+
+        if (playStartAt != null) {
+          const token = `${gameId}:${playPhase}:${playStartAt}`;
+
+          if (audioMode === "announced") {
+            events.push(
+              {
+                id: `${token}:warning60`,
+                at: playStartAt - WARNING_60_LEAD_MS - WARNING_60_CLIP_MS,
+                clip: "warning60"
+              },
+              {
+                id: `${token}:fieldCall`,
+                at: playStartAt - 57000,
+                clip: "fieldCall"
+              },
+              {
+                id: `${token}:warning30`,
+                at: playStartAt - 30000,
+                clip: "warning30"
+              },
+              {
+                id: `${token}:standby`,
+                at: playStartAt - 10000,
+                clip: "standby"
+              }
+            );
+          }
+
+          // Both audio modes use the main hooter at the start of play.
+          events.push({
+            id: `${token}:playHooter`,
+            at: playStartAt,
+            clip: "hooter"
+          });
+        }
+
+        // Queue the end hooter while the playing phase is still active so
+        // it is retained when the timer advances into half-time/result interval.
+        if (phase === "half-1" || phase === "half-2" || phase === "extra-time") {
+          const token = `${gameId}:${phase}:${snapshot.phaseEndsAt}`;
+          events.push({
+            id: `${token}:endHooter`,
+            at: snapshot.phaseEndsAt,
+            clip: "hooter"
+          });
+        }
+
+        return events;
+      }
+
+      function playEvent(event) {
+        const task = playbackQueue.then(() => playEventNow(event));
+        playbackQueue = task.catch(() => false);
+        return task;
+      }
+
+      async function playEventNow(event) {
+        if (!enabled || !unlocked || fired.has(event.id)) return false;
+
+        ensureAudio();
+        const audio = sharedAudioElement;
+        if (!audio || !AUDIO_PATHS[event.clip]) return false;
+
+        try {
+          audio.pause();
+          const nextSource = new URL(AUDIO_PATHS[event.clip], document.baseURI).href;
+          if (audio.src !== nextSource) {
+            audio.src = nextSource;
+            audio.load();
+          }
+          try { audio.currentTime = 0; } catch (_) {}
+          // This function is deliberately called synchronously for the first
+          // Sound Check clip from the button handler, before any await/queue.
+          await audio.play();
+          // Do not start another clip until this one has finished. The
+          // fallback prevents a missing ended event from blocking the queue.
+          await new Promise(resolve => {
+            let settled = false;
+            const finish = () => { if (!settled) { settled = true; audio.removeEventListener("ended", finish); clearTimeout(fallback); resolve(); } };
+            const fallback = setTimeout(finish, Math.max(2500, (Number.isFinite(audio.duration) ? audio.duration * 1000 : 7000) + 1500));
+            audio.addEventListener("ended", finish, { once: true });
+          });
+          fired.add(event.id);
+          persistFired();
+          return true;
+        } catch (error) {
+          fired.add(event.id);
+          persistFired();
+          const detail = `${error?.name || "PlaybackError"}: ${error?.message || String(error)}`;
+          console.warn(`Tournament audio playback failed (${event.clip}): ${detail}`, error);
+          return { ok: false, error: detail };
+        }
+      }
+
+      function processDue(snapshot) {
+        // AUD-007: the compiled Web Audio programme is the sole live scheduler.
+        // The legacy controller must never enqueue or play tournament cues.
+        if (programmeModeActive) {
+          pendingEvents.clear();
+          return;
+        }
+        if (!active || !enabled || !["running", "completed"].includes(snapshot?.status)) return;
+
+        if (snapshot.status === "running") addEvents(scheduleFor(snapshot));
+
+        const currentTime = Date.now();
+        const due = [...pendingEvents.values()]
+          .filter(event => currentTime >= event.at)
+          .sort((a, b) => a.at - b.at);
+
+        due.forEach(event => {
+          pendingEvents.delete(event.id);
+
+          if (fired.has(event.id)) return;
+
+          if (currentTime - event.at <= LATE_EVENT_LIMIT_MS) {
+            if (!unlocked) {
+              fired.add(event.id);
+              persistFired();
+              console.warn("Tournament audio event could not play because audio has not been unlocked:", event.clip);
+              return;
+            }
+            playEvent(event);
+          } else {
+            fired.add(event.id);
+            persistFired();
+            console.warn("Tournament audio event missed while page was suspended:", event.clip);
+          }
+        });
+      }
+
+      function onSnapshot(snapshot) {
+        lastSnapshot = snapshot;
+
+        if (snapshot?.status === "running") {
+          processDue(snapshot);
+        } else if (snapshot?.status === "completed") {
+          // The final half/extra-time hooter is due at the exact instant the
+          // engine completes. Process already-queued events before clearing.
+          processDue(snapshot);
+          pendingEvents.clear();
+        } else if (snapshot?.status === "idle" || snapshot?.status === "paused") {
+          // A pause changes the phase end timestamp on resume. Discard old
+          // pending warning times; the resumed snapshot will schedule fresh IDs.
+          pendingEvents.clear();
+        }
+      }
+
+      function start() {
+        readFired();
+        ensureAudio();
+        installUnlockGesture();
+        active = true;
+
+        const timer = window.NTLApp?.tournamentTimer;
+        if (!unsubscribe && timer?.subscribe) {
+          unsubscribe = timer.subscribe(onSnapshot);
+        }
+
+        if (pollHandle == null) {
+          pollHandle = setInterval(async () => {
+            const currentTimer = window.NTLApp?.tournamentTimer;
+            if (currentTimer?.tick) {
+              try {
+                // The timer engine remains the source of truth. This
+                // heartbeat only asks it to catch up against Date.now().
+                await currentTimer.tick();
+                const freshSnapshot = currentTimer.getSnapshot?.();
+                if (freshSnapshot) onSnapshot(freshSnapshot);
+              } catch (error) {
+                console.warn("Tournament timer heartbeat failed:", error);
+              }
+            } else if (lastSnapshot) {
+              processDue(lastSnapshot);
+            }
+          }, 200);
+        }
+
+        lastSnapshot = timer?.getSnapshot?.() || lastSnapshot;
+        if (lastSnapshot) onSnapshot(lastSnapshot);
+
+        return getStatus();
+      }
+
+      function stop() {
+        active = false;
+
+        if (pollHandle != null) clearInterval(pollHandle);
+        pollHandle = null;
+
+        if (unsubscribe) unsubscribe();
+        unsubscribe = null;
+
+        if (sharedAudioElement) { try { sharedAudioElement.pause(); } catch (_) {} }
+
+        return getStatus();
+      }
+
+      function setEnabled(value) {
+        enabled = Boolean(value);
+        if (!enabled) pendingEvents.clear();
+        return getStatus();
+      }
+
+      function resetHistory() {
+        fired.clear();
+        pendingEvents.clear();
+        persistFired();
+        return getStatus();
+      }
+
+      function getClipLabel(clip) {
+        return ({ warning60: "60-second warning", fieldCall: "Field-of-play call", warning30: "30-second warning", standby: "Standby", hooter: "Hooter" })[clip] || clip;
+      }
+
+      async function runSoundCheck(kind = "full", audioMode = "announced", onUpdate = () => {}) {
+        // Sound Check uses the legacy HTMLAudioElement. Never allow it to
+        // compete with (or interrupt) the live AudioBufferSource programme.
+        if (programmeModeActive || programmeRunning) {
+          throw new Error("Sound Check is unavailable while a tournament audio programme is prepared or running.");
+        }
+        if (soundCheckBusy) throw new Error("A Sound Check is already running.");
+        soundCheckBusy = true;
+        soundCheckAbort = false;
+        const runId = ++soundCheckRunId;
+        soundCheckLog = [];
+        const record = (status, detail) => {
+          const item = { at: new Date().toLocaleTimeString(), status, detail };
+          soundCheckLog.push(item);
+          try { onUpdate({ running: soundCheckBusy, log: [...soundCheckLog], item }); } catch (_) {}
+        };
+        try {
+          ensureAudio();
+          // The first audible play() must happen in the original tap gesture.
+          // Do not await a muted unlock attempt first: iOS Safari can discard
+          // user activation across that asynchronous boundary.
+          unlocked = true;
+          const mode = audioMode === "hooters-only" ? "hooters-only" : "announced";
+          const base = Date.now() + 1000;
+          const mock = {
+            status: "running", audioMode: mode, gameIndex: 0,
+            game: { id: `sound-check-${runId}`, halves: 2 },
+            phase: { type: mode === "announced" ? "pre-game-warning" : "half-1" },
+            phaseStartedAt: mode === "announced" ? base - 65000 : base,
+            phaseEndsAt: base
+          };
+          let events = scheduleFor(mock);
+          if (kind === "hooter") events = [{ id: `sound-check-${runId}:hooter`, at: base, clip: "hooter" }];
+          // The same production scheduler creates this event list. For the
+          // operational check, preserve its order but compress the gaps.
+          const ordered = events.slice().sort((a,b) => a.at - b.at);
+          if (kind === "full" && mode === "announced" && ordered.length !== 5) throw new Error("The announced sequence did not produce all five expected events.");
+          if (kind === "full" && mode === "hooters-only" && ordered.length !== 1) throw new Error("Hooters Only should produce one start hooter.");
+          record("info", `${kind === "hooter" ? "Hooter-only check" : "Quick sound check"} started (${mode === "announced" ? "Announced Fixtures" : "Hooters Only"}).`);
+          for (let i = 0; i < ordered.length; i++) {
+            if (soundCheckAbort || runId !== soundCheckRunId) { record("stopped", "Test stopped by organiser."); return { passed: false, stopped: true, log: [...soundCheckLog] }; }
+            const event = ordered[i];
+            record("playing", getClipLabel(event.clip));
+            const checkEvent = { ...event, id: `sound-check-${runId}:${event.clip}:${i}` };
+            // First clip starts immediately in the click call stack. Later
+            // clips use the same persistent media element and serial queue.
+            const result = i === 0
+              ? playEventNow(checkEvent)
+              : playEvent(checkEvent);
+            const playback = await result;
+            const ok = playback === true;
+            record(ok ? "pass" : "fail", ok
+              ? `${getClipLabel(event.clip)} playback completed.`
+              : `${getClipLabel(event.clip)} playback failed: ${playback?.error || "unknown playback error"}.`);
+            if (!ok) throw new Error(`Playback failed: ${getClipLabel(event.clip)} — ${playback?.error || "unknown playback error"}`);
+            if (i < ordered.length - 1) await new Promise(resolve => setTimeout(resolve, kind === "hooter" ? 0 : 650));
+          }
+          record("pass", "Sound Check completed. Confirm the sound is audible at the required volume.");
+          return { passed: true, log: [...soundCheckLog] };
+        } catch (error) {
+          record("fail", error.message || "Sound Check failed.");
+          return { passed: false, error: error.message, log: [...soundCheckLog] };
+        } finally {
+          if (runId === soundCheckRunId) { soundCheckBusy = false; soundCheckAbort = false; }
+          try { onUpdate({ running: soundCheckBusy, log: [...soundCheckLog], complete: true }); } catch (_) {}
+        }
+      }
+
+      function stopSoundCheck() {
+        soundCheckAbort = true;
+        // The HTML audio element is Sound Check-only; guard against touching
+        // it if a live programme has taken ownership of audio.
+        if (!programmeModeActive && !programmeRunning && sharedAudioElement) {
+          try { sharedAudioElement.pause(); sharedAudioElement.currentTime = 0; } catch (_) {}
+        }
+        return { stopped: true };
+      }
+
+      function validateSequence(audioMode = "announced") {
+        const mode = audioMode === "hooters-only" ? "hooters-only" : "announced";
+        const target = 1000000;
+        const snapshot = { status: "running", audioMode: mode, gameIndex: 0,
+          game: { id: "validation-game", halves: 2 }, phase: { type: "half-time" },
+          phaseStartedAt: target - 120000, phaseEndsAt: target };
+        const secondHalf = scheduleFor(snapshot).sort((a,b) => a.at - b.at);
+        const expectedAnnounced = ["warning60", "fieldCall", "warning30", "standby", "hooter"];
+        const expectedHooters = ["hooter"];
+        const expected = mode === "announced" ? expectedAnnounced : expectedHooters;
+        const secondHalfOrder = secondHalf.map(e => e.clip);
+        const checks = [];
+        const check = (name, pass, detail) => checks.push({ name, pass, detail });
+        check("Second-half event order", JSON.stringify(secondHalfOrder) === JSON.stringify(expected), secondHalfOrder.join(" → "));
+        if (mode === "announced") {
+          const byClip = Object.fromEntries(secondHalf.map(e => [e.clip, e.at]));
+          check("60-second warning offset", byClip.warning60 === target - 63474, "Starts 63.474 seconds before play; includes the recorded clip lead-in.");
+          check("Field-of-play call offset", byClip.fieldCall === target - 57000, "Starts 57 seconds before play.");
+          check("30-second warning offset", byClip.warning30 === target - 30000, "Starts 30 seconds before play.");
+          check("Standby offset", byClip.standby === target - 10000, "Starts 10 seconds before play.");
+        }
+        const firstHalfEnd = scheduleFor({ ...snapshot, phase: { type: "half-1" }, phaseEndsAt: target - 120000, phaseStartedAt: target - 240000 });
+        check("First-half end hooter", firstHalfEnd.some(e => e.clip === "hooter" && e.at === target - 120000), "Hooter is scheduled at the first-half end.");
+        let minimumPassed = true;
+        try { TournamentTimerEngine.validateGame({ label: "Validation", halves: 2, halfDurationSeconds: 60, halfTimeSeconds: 120 }, 0, mode); }
+        catch (_) { minimumPassed = false; }
+        check("Announced half-time minimum", minimumPassed, mode === "announced" ? "A two-half game with 120 seconds is accepted." : "Hooters Only does not impose the 120-second minimum.");
+        let shortIntervalRejected = false;
+        try { TournamentTimerEngine.validateGame({ label: "Validation", halves: 2, halfDurationSeconds: 60, halfTimeSeconds: 119 }, 0, "announced"); }
+        catch (_) { shortIntervalRejected = true; }
+        check("Short announced half-time rejected", mode !== "announced" || shortIntervalRejected, "A 119-second half-time is rejected in Announced Fixtures mode.");
+        let singleHalfAccepted = true;
+        try { TournamentTimerEngine.validateGame({ label: "Validation", halves: 1, halfDurationSeconds: 60, halfTimeSeconds: 0 }, 0, "announced"); }
+        catch (_) { singleHalfAccepted = false; }
+        check("Single-half game exempt", singleHalfAccepted, "Single-half games do not require a half-time interval.");
+        const extraTimeEnd = scheduleFor({ ...snapshot, phase: { type: "extra-time" }, phaseEndsAt: target });
+        check("Result-required extra-time hooter", extraTimeEnd.some(e => e.clip === "hooter" && e.at === target), "Final hooter is scheduled at the end of extra time.");
+        const passed = checks.every(c => c.pass);
+        return { passed, checks, summary: `${checks.filter(c => c.pass).length}/${checks.length} checks passed.` };
+      }
+
+      // Continuous programme prototype: decode every clip before the tournament,
+      // then schedule all AudioBufferSourceNodes against one AudioContext clock.
+      // No JavaScript timer is needed to launch individual announcements.
+      let programmeContext = null;
+      let programmeSources = [];
+      let programmeEvents = [];
+      let programmePrepared = false;
+      let programmeRunning = false;
+      let programmeModeActive = false;
+      const programmeDurations = {};
+
+      function beginProgrammePreparation() {
+        const AudioContextClass = window.AudioContext || window.webkitAudioContext;
+        if (!AudioContextClass) throw new Error("This browser does not support Web Audio required for the continuous audio programme.");
+        if (!programmeContext || programmeContext.state === "closed") programmeContext = new AudioContextClass();
+        // Invoke resume synchronously from the Start button gesture.
+        const resumePromise = programmeContext.resume();
+        return resumePromise;
+      }
+
+      function buildProgrammeEvents(timeline, audioMode) {
+        const events = [];
+        const add = (offsetMs, clip, label) => events.push({ offsetMs, clip, label });
+        const warningSequence = (kickoffOffsetMs, labelPrefix) => {
+          add(kickoffOffsetMs - 60000 - WARNING_60_CLIP_MS, "warning60", `${labelPrefix}: 60-second warning`);
+          add(kickoffOffsetMs - 57000, "fieldCall", `${labelPrefix}: field-of-play call`);
+          add(kickoffOffsetMs - 30000, "warning30", `${labelPrefix}: 30-second warning`);
+          add(kickoffOffsetMs - 10000, "standby", `${labelPrefix}: standby`);
+        };
+
+        timeline.forEach(item => {
+          const { game, phase, gameIndex, startOffsetMs, endOffsetMs } = item;
+          const fixtureLabel = `Fixture ${gameIndex + 1}`;
+          switch (phase.type) {
+            case "pre-game-warning":
+              if (audioMode === "announced") warningSequence(endOffsetMs, fixtureLabel);
+              break;
+            case "half-1":
+              add(startOffsetMs, "hooter", `${fixtureLabel}: start hooter`);
+              add(endOffsetMs, "hooter", game.halves === 2
+                ? `${fixtureLabel}: first-half hooter`
+                : `${fixtureLabel}: full-time hooter`);
+              break;
+            case "half-time":
+              if (audioMode === "announced") warningSequence(endOffsetMs, `${fixtureLabel}: second-half`);
+              add(endOffsetMs, "hooter", `${fixtureLabel}: second-half start hooter`);
+              break;
+            case "half-2":
+              add(endOffsetMs, "hooter", `${fixtureLabel}: full-time hooter`);
+              break;
+            case "extra-time":
+              add(endOffsetMs, "hooter", `${fixtureLabel}: extra-time hooter`);
+              break;
+            // Intervals and result-transition phases have no cue of their own,
+            // but their engine-defined durations move all subsequent phases.
+          }
+        });
+        return events.sort((a, b) => a.offsetMs - b.offsetMs);
+      }
+
+      async function compileProgramme(onProgress = () => {}) {
+        if (soundCheckBusy) throw new Error("Stop the Sound Check before starting a tournament.");
+        if (!programmeContext) throw new Error("Audio preparation has not been initiated by the Start button.");
+        programmePrepared = false;
+        programmeRunning = false;
+        programmeModeActive = true;
+        pendingEvents.clear();
+        programmeSources.forEach(source => { try { source.stop(); } catch (_) {} });
+        programmeSources = [];
+        const timerSnapshot = TournamentTimerEngine.getSnapshot();
+        const timeline = TournamentTimerEngine.getProgrammeTimeline();
+        const events = buildProgrammeEvents(timeline, timerSnapshot.audioMode);
+        if (!events.length) throw new Error("No audio events were generated.");
+        const uniqueClips = [...new Set(events.map(event => event.clip))];
+        const buffers = {};
+        const report = (percent, message) => { try { onProgress(percent, message); } catch (_) {} };
+        report(8, "Validating tournament schedule…");
+        for (let i = 0; i < uniqueClips.length; i++) {
+          const clip = uniqueClips[i];
+          const response = await fetch(new URL(AUDIO_PATHS[clip], document.baseURI), { cache: "no-store" });
+          if (!response.ok) throw new Error(`Audio file could not be loaded: ${AUDIO_PATHS[clip]} (${response.status}).`);
+          const data = await response.arrayBuffer();
+          buffers[clip] = await programmeContext.decodeAudioData(data.slice(0));
+          programmeDurations[clip] = buffers[clip].duration * 1000;
+          report(15 + Math.round(((i + 1) / uniqueClips.length) * 65), `Loaded and checked ${clip}…`);
+        }
+        for (let i = 0; i < events.length; i++) {
+          const event = events[i];
+          if (!buffers[event.clip]) throw new Error(`Missing decoded audio for ${event.clip}.`);
+          const end = event.offsetMs + programmeDurations[event.clip];
+          const next = events[i + 1];
+          if (next && end > next.offsetMs + 15) throw new Error(`Audio clips overlap: ${event.label} and ${next.label}.`);
+        }
+        if (events.some(event => !Number.isFinite(event.offsetMs) || event.offsetMs < 0)) throw new Error("The programme contains an invalid event time.");
+        report(90, "Checking event order and playback schedule…");
+        programmeEvents = events.map(event => ({ ...event }));
+        programmeContext._ntlBuffers = buffers;
+        programmePrepared = true;
+        report(100, `${events.length} audio events compiled and validated.`);
+        return { eventCount: events.length, durationMs: events.length ? events[events.length - 1].offsetMs + programmeDurations[events[events.length - 1].clip] : 0 };
+      }
+
+      function startProgramme(timerStartedAt) {
+        if (!programmePrepared || !programmeContext) throw new Error("The audio programme has not been compiled.");
+        if (soundCheckBusy) throw new Error("Stop the Sound Check before starting the tournament audio programme.");
+        if (programmeContext.state !== "running") throw new Error("The browser audio engine is not running. Please cancel and try again.");
+        const elapsedMs = Math.max(0, Date.now() - timerStartedAt);
+        const contextStart = programmeContext.currentTime + elapsedMs / 1000 + 0.08;
+        programmeSources = [];
+        programmeEvents.forEach(event => {
+          const source = programmeContext.createBufferSource();
+          source.buffer = programmeContext._ntlBuffers?.[event.clip] || null;
+          if (!source.buffer) throw new Error(`Audio buffer unavailable for ${event.clip}.`);
+          source.connect(programmeContext.destination);
+          const when = contextStart + event.offsetMs / 1000;
+          if (when < programmeContext.currentTime) throw new Error(`Audio event is already late: ${event.label}.`);
+          source.start(when);
+          programmeSources.push(source);
+        });
+        programmeRunning = true;
+        programmeModeActive = true;
+        return { scheduledEvents: programmeSources.length };
+      }
+
+      function cancelProgramme() {
+        programmeSources.forEach(source => { try { source.stop(); } catch (_) {} });
+        programmeSources = [];
+        programmeEvents = [];
+        programmePrepared = false;
+        programmeRunning = false;
+        programmeModeActive = false;
+        if (programmeContext && programmeContext.state === "running") programmeContext.suspend().catch(() => {});
+        return true;
+      }
+
+      function getStatus() {
+        return {
+          enabled,
+          unlocked,
+          active,
+          liveScheduler: programmeModeActive ? "compiled-programme" : "inactive",
+          programmeRunning,
+          audioFiles: { ...AUDIO_PATHS },
+          firedCount: fired.size,
+          pendingCount: pendingEvents.size
+        };
+      }
+
+      readFired();
+      ensureAudio();
+
+      return Object.freeze({
+        configure,
+        unlock,
+        start,
+        stop,
+        setEnabled,
+        resetHistory,
+        runSoundCheck,
+        stopSoundCheck,
+        validateSequence,
+        beginProgrammePreparation,
+        compileProgramme,
+        startProgramme,
+        cancelProgramme,
+        getStatus
+      });
+    })();
+
+    // The timer engine is exposed separately; no Coin Toss code depends on it.
+    window.NTLApp = Object.freeze({
+      version: APP_DB_VERSION,
+      persistence: AppPersistence,
+      tournamentTimer: TournamentTimerEngine,
+      tournamentAudio: TournamentAudioController
+    });
+
+
+    const viewportEl = document.getElementById("fixturesViewport");
+    const inputEl = document.getElementById("fixtureInput");
+    const headerCompetitionEl = document.getElementById("headerCompetition");
+    const headerDivisionsEl = document.getElementById("headerDivisions");
+    const leagueSelectEl = document.getElementById("leagueSelect");
+    const divisionOptionsEl = document.getElementById("divisionOptions");
+    const importButtonEl = document.getElementById("btnImportFixtures");
+    const importStatusEl = document.getElementById("importStatus");
+
+    document.getElementById("headerDate").textContent = `Coin Toss Date: ${CURRENT_DATE_STR}`;
+
+    /* =========================================================
+       1B. COIN TOSS SESSION SAVE / RESTORE
+       ========================================================= */
+
+    let stateSaveTimer = null;
+    let restoringCoinTossState = false;
+
+    function serialiseFixtures(fixtures) {
+      return fixtures.map(fixture => ({
+        dateStr: fixture.dateStr || "",
+        dateISO: fixture.dateObj instanceof Date && !Number.isNaN(fixture.dateObj.getTime())
+          ? fixture.dateObj.toISOString() : null,
+        kickoff: fixture.kickoff || "",
+        teamA: fixture.teamA || "",
+        teamB: fixture.teamB || "",
+        division: fixture.division || "",
+        winner: fixture.winner || null
+      }));
+    }
+
+    function deserialiseFixtures(fixtures) {
+      if (!Array.isArray(fixtures)) return [];
+      return fixtures.map(fixture => ({
+        dateStr: fixture.dateStr || "",
+        dateObj: fixture.dateISO ? new Date(fixture.dateISO) : parseDateString(fixture.dateStr),
+        kickoff: fixture.kickoff || "",
+        teamA: fixture.teamA || "",
+        teamB: fixture.teamB || "",
+        division: fixture.division || "",
+        winner: fixture.winner || null
+      }));
+    }
+
+    function scheduleCoinTossSave() {
+      if (restoringCoinTossState) return;
+      clearTimeout(stateSaveTimer);
+      stateSaveTimer = setTimeout(() => saveCoinTossState().catch(error =>
+        console.warn("Unable to save Coin Toss state:", error)
+      ), 250);
+    }
+
+    async function saveCoinTossState() {
+      const state = {
+        schemaVersion: 1,
+        savedAt: Date.now(),
+        competition: currentCompetition,
+        divisions: currentDivisions,
+        scope: currentScope,
+        winnerLabelMode,
+        manualInput: inputEl.value,
+        fixtures: serialiseFixtures(allParsedFixtures)
+      };
+      await AppPersistence.saveModuleState("coinToss", state);
+    }
+
+    async function restoreCoinTossState() {
+      const record = await AppPersistence.loadModuleState("coinToss");
+      if (!record?.state || record.state.schemaVersion !== 1) return false;
+      const state = record.state;
+      restoringCoinTossState = true;
+      try {
+        currentCompetition = state.competition || "";
+        currentDivisions = Array.isArray(state.divisions) ? state.divisions.map(String) : [];
+        currentScope = ["next", "upcoming", "season"].includes(state.scope) ? state.scope : "upcoming";
+        winnerLabelMode = state.winnerLabelMode === "Coin Toss Winner" ? state.winnerLabelMode : "Tap Off Winner";
+        inputEl.value = state.manualInput || "";
+        allParsedFixtures = deserialiseFixtures(state.fixtures);
+
+        if (currentCompetition && fixtureDatabase.length) {
+          leagueSelectEl.value = currentCompetition;
+          populateDivisionOptions();
+          divisionOptionsEl.querySelectorAll("input[type='checkbox']").forEach(box => {
+            box.checked = currentDivisions.includes(box.value);
+          });
+          updateImportButton();
+        }
+
+        document.querySelectorAll("#scopeGroup button").forEach(button => {
+          button.classList.toggle("active", button.dataset.scope === currentScope);
+        });
+        document.getElementById("btnToggleLabel").textContent = `Label: ${winnerLabelMode}`;
+        updateHeader();
+        applyScopeFilter();
+        return true;
+      } finally {
+        restoringCoinTossState = false;
+      }
+    }
+
+    /* =========================================================
+       2. DATE AND MANUAL FIXTURE PARSING
+       ========================================================= */
+
+    const MONTHS = {
+      jan: 0, feb: 1, mar: 2, apr: 3, may: 4, jun: 5,
+      jul: 6, aug: 7, sep: 8, oct: 9, nov: 10, dec: 11
+    };
+
+    function parseDateString(value) {
+      const match = String(value || "").match(/(\d{1,2})\s+([A-Za-z]{3})\s+(\d{4})/);
+      if (!match || MONTHS[match[2].toLowerCase()] === undefined) return null;
+
+      return new Date(
+        Number(match[3]),
+        MONTHS[match[2].toLowerCase()],
+        Number(match[1])
+      );
+    }
+
+    // Parses copied fixture tables into the same structure used by automated imports.
+    function parseFixturesText(raw) {
+      const lines = raw.split(/\r?\n/).map(line => line.trim()).filter(Boolean);
+      const parsed = [];
+      let currentDate = "Upcoming Fixtures";
+      let currentDateObj = null;
+
+      for (let line of lines) {
+        if (/^fixtures$/i.test(line)) continue;
+
+        const dateMatch = line.match(/^(\d{1,2}\s+[A-Za-z]{3}\s+\d{4})\s+(.*)$/);
+        if (dateMatch) {
+          currentDate = dateMatch[1];
+          currentDateObj = parseDateString(currentDate);
+          line = dateMatch[2].trim();
+        }
+
+        let kickoff = "";
+        const timeMatch = line.match(/^(\d{1,2}:\d{2})\s+(.*)$/);
+        if (timeMatch) {
+          kickoff = timeMatch[1];
+          line = timeMatch[2].trim();
+        }
+
+        line = line.replace(/\s+Ref:.*$/i, "").trim();
+
+        let teamA = "";
+        let teamB = "";
+
+        if (line.includes("\t")) {
+          const parts = line.split("\t")
+            .map(part => part.trim())
+            .filter(part => part && part !== "-" && !/^\d+$/.test(part));
+
+          if (parts.length >= 2) {
+            teamA = parts[0];
+            teamB = parts[1];
+          }
+        } else if (/\s+vs\.?\s+/i.test(line)) {
+          const parts = line.split(/\s+vs\.?\s+/i);
+          teamA = parts[0].trim();
+          teamB = parts[1].trim();
+        } else if (/\s+-\s+/.test(line)) {
+          const parts = line.split(/\s+-\s+/);
+          teamA = parts[0].replace(/\s+\d+$/, "").trim();
+          teamB = parts[1].replace(/^\d+\s+/, "").trim();
+        }
+
+        if (teamA && teamB) {
+          parsed.push({
+            dateStr: currentDate,
+            dateObj: currentDateObj,
+            kickoff,
+            teamA,
+            teamB,
+            division: "",
+            winner: null
+          });
+        }
+      }
+
+      return parsed;
+    }
+
+    /* =========================================================
+       3. FIXTURE FILTERING AND DISPLAY
+       ========================================================= */
+
+    function applyScopeFilter() {
+      if (currentScope === "season") {
+        visibleFixtures = [...allParsedFixtures];
+      } else {
+        const upcoming = allParsedFixtures.filter(f => !f.dateObj || f.dateObj > CUTOFF_DATE);
+
+        visibleFixtures = currentScope === "next" && upcoming.length
+          ? upcoming.filter(f => f.dateStr === upcoming[0].dateStr)
+          : upcoming;
+      }
+
+      renderFixtures();
+    }
+
+    // Escape imported or pasted text before inserting it into the page.
+    const esc = value => String(value ?? "")
+      .replace(/&/g, "&amp;")
+      .replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;")
+      .replace(/"/g, "&quot;")
+      .replace(/'/g, "&#039;");
+
+    // Keep winner pills compact: show up to 12 characters, then an ellipsis.
+    function winnerDisplayName(name) {
+      const value = String(name ?? "");
+      return value.length > 12 ? `${value.slice(0, 12)}…` : value;
+    }
+
+    function renderFixtures() {
+      if (!visibleFixtures.length) {
+        viewportEl.innerHTML = `
+          <div class="empty-state">
+            No fixtures match this filter.<br>
+            Choose another date range or import a fixture list.
+          </div>`;
+        return;
+      }
+
+      const groups = [];
+      const dateMap = new Map();
+
+      visibleFixtures.forEach((fixture, index) => {
+        fixture.idx = index;
+
+        if (!dateMap.has(fixture.dateStr)) {
+          const group = { dateStr: fixture.dateStr, items: [] };
+          dateMap.set(fixture.dateStr, group);
+          groups.push(group);
+        }
+
+        dateMap.get(fixture.dateStr).items.push(fixture);
+      });
+
+      viewportEl.innerHTML = groups.map(group => `
+        <div class="date-group">
+          <div class="date-header">${esc(group.dateStr)}</div>
+          ${group.items.map(fixture => `
+            <div class="fixture-row" id="row-${fixture.idx}">
+              <div class="kickoff-time">${esc(fixture.kickoff || "--:--")}</div>
+
+              <div class="matchup-text">
+                <div class="matchup-teams">
+                  ${esc(fixture.teamA)}<span class="vs-sep">vs</span>${esc(fixture.teamB)}
+                </div>
+                ${fixture.division ? `<span class="fixture-division">Division ${esc(fixture.division)}</span>` : ""}
+              </div>
+
+              <div class="coin-stage" id="coin-${fixture.idx}" onclick="flipSingle(${fixture.idx})">
+                <div class="ntl-coin">NTL</div>
+                <div class="coin-shadow"></div>
+              </div>
+
+              <div class="winner-cell">
+                <div class="winner-label">${esc(winnerLabelMode)}</div>
+                <div id="slot-${fixture.idx}">
+                  ${fixture.winner
+                    ? `<span class="winner-pill">${esc(winnerDisplayName(fixture.winner))}</span>`
+                    : `<span class="winner-tbc">TBC</span>`}
+                </div>
+              </div>
+            </div>
+          `).join("")}
+        </div>
+      `).join("");
+    }
+
+    /* =========================================================
+       4. COIN TOSS LOGIC
+       ========================================================= */
+
+    // Uses a cryptographically secure 32-bit value with an exact 50/50 split.
+    function pickWinner(fixture) {
+      const random = new Uint32Array(1);
+      crypto.getRandomValues(random);
+      return random[0] < 0x80000000 ? fixture.teamA : fixture.teamB;
+    }
+
+    const sleep = milliseconds => new Promise(resolve => setTimeout(resolve, milliseconds));
+
+    function flipSingle(index) {
+      if (isAnimating || !visibleFixtures[index] || visibleFixtures[index].winner) return;
+
+      const coin = document.getElementById(`coin-${index}`);
+      const slot = document.getElementById(`slot-${index}`);
+
+      coin.classList.remove("flipping");
+      void coin.offsetWidth;
+      coin.classList.add("flipping");
+
+      setTimeout(() => {
+        visibleFixtures[index].winner = pickWinner(visibleFixtures[index]);
+        slot.innerHTML = `<span class="winner-pill">${esc(winnerDisplayName(visibleFixtures[index].winner))}</span>`;
+        coin.classList.remove("flipping");
+        scheduleCoinTossSave();
+      }, 820);
+    }
+
+    async function runAnimated() {
+      if (isAnimating || !visibleFixtures.length) return;
+
+      // Only toss fixtures that do not already have a recorded winner.
+      const pendingFixtures = visibleFixtures
+        .map((fixture, index) => ({ fixture, index }))
+        .filter(item => !item.fixture.winner);
+
+      if (!pendingFixtures.length) return;
+
+      isAnimating = true;
+      viewportEl.scrollTo({ top: 0, behavior: "smooth" });
+      await sleep(250);
+
+      for (let pendingIndex = 0; pendingIndex < pendingFixtures.length; pendingIndex++) {
+        const { fixture, index } = pendingFixtures[pendingIndex];
+        const row = document.getElementById(`row-${index}`);
+        const coin = document.getElementById(`coin-${index}`);
+        const slot = document.getElementById(`slot-${index}`);
+
+        if (pendingFixtures.length > 6 && pendingIndex >= 3) {
+          viewportEl.scrollTo({
+            top: Math.max(0, row.offsetTop + row.offsetHeight / 2 - viewportEl.clientHeight / 2),
+            behavior: "smooth"
+          });
+        }
+
+        row.classList.add("is-tossing");
+        coin.classList.remove("flipping");
+        void coin.offsetWidth;
+        coin.classList.add("flipping");
+
+        await sleep(850);
+
+        fixture.winner = pickWinner(fixture);
+        slot.innerHTML = `<span class="winner-pill">${esc(winnerDisplayName(fixture.winner))}</span>`;
+        coin.classList.remove("flipping");
+        scheduleCoinTossSave();
+
+        await sleep(500);
+        row.classList.remove("is-tossing");
+        await sleep(120);
+      }
+
+      isAnimating = false;
+      scheduleCoinTossSave();
+    }
+
+    document.getElementById("btnFlipAnimated").addEventListener("click", runAnimated);
+
+    document.getElementById("btnQuickFlip").addEventListener("click", () => {
+      if (isAnimating) return;
+
+      visibleFixtures.forEach((fixture, index) => {
+        if (fixture.winner) return;
+        fixture.winner = pickWinner(fixture);
+        document.getElementById(`slot-${index}`).innerHTML =
+          `<span class="winner-pill">${esc(winnerDisplayName(fixture.winner))}</span>`;
+      });
+      scheduleCoinTossSave();
+    });
+
+    document.getElementById("btnResetToss").addEventListener("click", () => {
+      if (isAnimating) return;
+
+      visibleFixtures.forEach((fixture, index) => {
+        fixture.winner = null;
+        document.getElementById(`slot-${index}`).innerHTML = `<span class="winner-tbc">TBC</span>`;
+      });
+
+      viewportEl.scrollTo({ top: 0, behavior: "smooth" });
+      scheduleCoinTossSave();
+    });
+
+    /* =========================================================
+       5. COPY RESULTS AND CONTROL BUTTONS
+       ========================================================= */
+
+    document.getElementById("btnCopyResults").addEventListener("click", async function() {
+      if (!visibleFixtures.length) return;
+
+      const divisionsText = currentDivisions.length
+        ? `Divisions ${currentDivisions.join(", ")}`
+        : "Manual fixtures";
+
+      const output = [
+        "Nottingham Touch Leagues – Coin Toss",
+        `Coin Toss Date: ${CURRENT_DATE_STR}`,
+        currentCompetition || "Manual fixtures",
+        divisionsText,
+        ""
+      ];
+
+      let previousDate = "";
+
+      for (const fixture of visibleFixtures) {
+        if (fixture.dateStr !== previousDate) {
+          if (previousDate) output.push("");
+          output.push(fixture.dateStr);
+          previousDate = fixture.dateStr;
+        }
+
+        const divisionText = fixture.division ? ` [Division ${fixture.division}]` : "";
+        output.push(
+          `${fixture.kickoff ? fixture.kickoff + " | " : ""}${fixture.teamA} vs ${fixture.teamB}${divisionText} — ${winnerLabelMode}: ${fixture.winner || "TBC"}`
+        );
+      }
+
+      try {
+        await navigator.clipboard.writeText(output.join("\n"));
+        this.textContent = "Copied!";
+        setTimeout(() => { this.textContent = "Copy Results"; }, 1800);
+      } catch (error) {
+        this.textContent = "Copy unavailable";
+        setTimeout(() => { this.textContent = "Copy Results"; }, 1800);
+      }
+    });
+
+    document.getElementById("btnToggleLabel").addEventListener("click", function() {
+      winnerLabelMode = winnerLabelMode === "Tap Off Winner" ? "Coin Toss Winner" : "Tap Off Winner";
+      this.textContent = `Label: ${winnerLabelMode}`;
+      document.querySelectorAll(".winner-label").forEach(element => {
+        element.textContent = winnerLabelMode;
+      });
+      scheduleCoinTossSave();
+    });
+
+    document.querySelectorAll("#scopeGroup button").forEach(button => {
+      button.addEventListener("click", () => {
+        if (isAnimating) return;
+
+        document.querySelectorAll("#scopeGroup button").forEach(item => item.classList.remove("active"));
+        button.classList.add("active");
+        currentScope = button.dataset.scope;
+        applyScopeFilter();
+        scheduleCoinTossSave();
+      });
+    });
+
+    /* =========================================================
+       6. HEADER DETAILS
+       ========================================================= */
+
+    function updateHeader() {
+      headerCompetitionEl.textContent = currentCompetition || "Manual fixtures";
+
+      if (currentDivisions.length) {
+        headerDivisionsEl.textContent = `Divisions ${currentDivisions.join(", ")}`;
+      } else {
+        headerDivisionsEl.textContent = "";
+      }
+    }
+
+    /* =========================================================
+       7. LOCAL FIXTURE DATABASE CACHE
+       ========================================================= */
+
+    // Refresh shortly after the Tuesday 00:00 UTC GitHub Actions run.
+    // The 15-minute buffer avoids fetching before the scheduled workflow finishes.
+    function getNextTuesdayRefreshTime(fromDate = new Date()) {
+      const next = new Date(fromDate);
+      next.setUTCHours(0, 15, 0, 0);
+
+      const daysUntilTuesday = (2 - next.getUTCDay() + 7) % 7;
+      const isTuesdayBeforeRefresh = next.getUTCDay() === 2 && fromDate.getTime() < next.getTime();
+
+      if (daysUntilTuesday === 0 && !isTuesdayBeforeRefresh) {
+        next.setUTCDate(next.getUTCDate() + 7);
+      } else if (daysUntilTuesday !== 0) {
+        next.setUTCDate(next.getUTCDate() + daysUntilTuesday);
+      }
+
+      return next.getTime();
+    }
+
+    function readFixtureCache() {
+      try {
+        const cached = localStorage.getItem(CACHE_KEY);
+        if (!cached) return null;
+
+        const parsed = JSON.parse(cached);
+        if (!parsed || !Array.isArray(parsed.data?.leagues)) return null;
+
+        return parsed;
+      } catch (error) {
+        return null;
+      }
+    }
+
+    function saveFixtureCache(data) {
+      try {
+        const savedAt = Date.now();
+
+        localStorage.setItem(CACHE_KEY, JSON.stringify({
+          data,
+          savedAt,
+          refreshAfter: getNextTuesdayRefreshTime(new Date(savedAt))
+        }));
+      } catch (error) {
+        // If browser storage is unavailable or full, the live JSON fetch still works.
+      }
+    }
+
+    function useFixtureDatabase(data, sourceLabel) {
+      fixtureDatabase = data.leagues;
+      populateCompetitions();
+
+      const leagueCount = fixtureDatabase.length;
+      importStatusEl.textContent =
+        `${leagueCount} league divisions available. ${sourceLabel}`;
+    }
+
+    // Load saved data immediately. Only fetch from GitHub when the cache is due,
+    // missing, or the user explicitly requests a refresh.
+    async function loadFixtureDatabase({ force = false } = {}) {
+      const cached = readFixtureCache();
+
+      if (cached && !force) {
+        useFixtureDatabase(cached.data, "Using saved fixture data.");
+
+        // Do not contact GitHub on normal app opens before the weekly refresh window.
+        if (Date.now() < cached.refreshAfter) {
+          return;
+        }
+
+        // If a scheduled refresh recently failed, wait before trying again.
+        if (cached.retryAfter && Date.now() < cached.retryAfter) {
+          importStatusEl.textContent = "Using saved fixture data. The scheduled refresh will be retried later.";
+          return;
+        }
+
+        importStatusEl.textContent = "Saved data loaded. Checking for the scheduled update…";
+      } else if (force) {
+        importStatusEl.textContent = "Forcing a fresh download of fixture data…";
+      } else {
+        importStatusEl.textContent = "No saved fixture data. Downloading fixture database…";
+      }
+
+      try {
+        const response = await fetch(DATA_URL, {
+          cache: "no-store"
+        });
+
+        if (!response.ok) {
+          throw new Error(`HTTP ${response.status}`);
+        }
+
+        const data = await response.json();
+
+        if (!Array.isArray(data.leagues)) {
+          throw new Error("The fixture database format is not valid.");
+        }
+
+        saveFixtureCache(data);
+        useFixtureDatabase(data, "Fixture data is up to date.");
+
+      } catch (error) {
+        if (cached) {
+          // Avoid making another network request on every page open after a failure.
+          cached.retryAfter = Date.now() + (6 * 60 * 60 * 1000);
+          try {
+            localStorage.setItem(CACHE_KEY, JSON.stringify(cached));
+          } catch (storageError) {
+            // Keep using the in-memory cached copy if storage cannot be updated.
+          }
+
+          importStatusEl.textContent =
+            `Using saved fixture data. Refresh failed: ${error.message}. Will retry in about six hours.`;
+        } else {
+          importStatusEl.textContent =
+            `Unable to load fixture database: ${error.message}`;
+        }
+      }
+    }
+
+    document.getElementById("btnForceRefresh").addEventListener("click", async () => {
+      const button = document.getElementById("btnForceRefresh");
+      button.disabled = true;
+      button.textContent = "Refreshing…";
+
+      await loadFixtureDatabase({ force: true });
+
+      button.disabled = false;
+      button.textContent = "Force Refresh";
+    });
+
+    /* =========================================================
+       8. COMPETITION AND MULTI-DIVISION SELECTION
+       ========================================================= */
+
+    function getLeagueDetails(name) {
+      const match = String(name || "").match(/^(.*?)\s+[–—-]\s+Division\s+(.+)$/i);
+
+      return {
+        competition: match ? match[1].trim() : String(name || "").trim(),
+        division: match ? match[2].trim() : ""
+      };
+    }
+
+    function populateCompetitions() {
+      const competitions = [...new Set(
+        fixtureDatabase.map(league => getLeagueDetails(league.name).competition)
+      )];
+
+      const previousSelection = leagueSelectEl.value;
+
+      leagueSelectEl.innerHTML = '<option value="">Select competition</option>';
+
+      competitions.forEach(competition => {
+        const option = document.createElement("option");
+        option.value = competition;
+        option.textContent = competition;
+        leagueSelectEl.appendChild(option);
+      });
+
+      if (competitions.includes(previousSelection)) {
+        leagueSelectEl.value = previousSelection;
+        populateDivisionOptions();
+      }
+    }
+
+    function getSelectedDivisionValues() {
+      return [...divisionOptionsEl.querySelectorAll("input[type='checkbox']:checked")]
+        .map(input => input.value);
+    }
+
+    function updateImportButton() {
+      importButtonEl.disabled =
+        !leagueSelectEl.value || getSelectedDivisionValues().length === 0;
+    }
+
+    function populateDivisionOptions() {
+      const competition = leagueSelectEl.value;
+      divisionOptionsEl.innerHTML = "";
+      importButtonEl.disabled = true;
+
+      if (!competition) {
+        divisionOptionsEl.textContent = "Select a competition first.";
+        return;
+      }
+
+      const matchingLeagues = fixtureDatabase
+        .filter(league => getLeagueDetails(league.name).competition === competition)
+        .sort((a, b) => {
+          const da = getLeagueDetails(a.name).division;
+          const db = getLeagueDetails(b.name).division;
+          return da.localeCompare(db, undefined, { numeric: true });
+        });
+
+      if (!matchingLeagues.length) {
+        divisionOptionsEl.textContent = "No divisions found for this competition.";
+        return;
+      }
+
+      matchingLeagues.forEach(league => {
+        const details = getLeagueDetails(league.name);
+        const label = document.createElement("label");
+        label.className = "division-option";
+
+        const checkbox = document.createElement("input");
+        checkbox.type = "checkbox";
+        checkbox.value = details.division;
+        checkbox.dataset.leagueUrl = league.url;
+        checkbox.addEventListener("change", updateImportButton);
+
+        const text = document.createElement("span");
+        text.textContent = `Division ${details.division || "Unspecified"}`;
+
+        label.appendChild(checkbox);
+        label.appendChild(text);
+        divisionOptionsEl.appendChild(label);
+      });
+
+      importStatusEl.textContent = `${matchingLeagues.length} divisions available. Select one or more.`;
+    }
+
+    leagueSelectEl.addEventListener("change", () => {
+      currentCompetition = "";
+      currentDivisions = [];
+      updateHeader();
+      populateDivisionOptions();
+    });
+
+    /* =========================================================
+       9. IMPORT SELECTED DIVISIONS INTO THE FIXTURE LIST
+       ========================================================= */
+
+    importButtonEl.addEventListener("click", () => {
+      if (!fixtureDatabase.length) return;
+
+      const selectedCheckboxes = [...divisionOptionsEl.querySelectorAll("input[type='checkbox']:checked")];
+
+      if (!selectedCheckboxes.length) {
+        importStatusEl.textContent = "Select at least one division.";
+        return;
+      }
+
+      const selectedLeagues = selectedCheckboxes.map(checkbox =>
+        fixtureDatabase.find(league => league.url === checkbox.dataset.leagueUrl)
+      ).filter(Boolean);
+
+      const importedFixtures = [];
+
+      for (const league of selectedLeagues) {
+        const details = getLeagueDetails(league.name);
+
+        if (!Array.isArray(league.fixtures)) continue;
+
+        for (const fixture of league.fixtures) {
+          importedFixtures.push({
+            dateStr: fixture.date,
+            dateObj: parseDateString(fixture.date),
+            kickoff: fixture.kickoff || "",
+            teamA: fixture.teamA || "",
+            teamB: fixture.teamB || "",
+            division: details.division,
+            winner: null
+          });
+        }
+      }
+
+      if (!importedFixtures.length) {
+        importStatusEl.textContent = "No fixtures were found in the selected divisions.";
+        return;
+      }
+
+      const invalidFixtures = importedFixtures.filter(fixture =>
+        !fixture.dateObj || !fixture.teamA || !fixture.teamB
+      );
+
+      if (invalidFixtures.length) {
+        importStatusEl.textContent =
+          `Import stopped: ${invalidFixtures.length} fixture records have missing or invalid details.`;
+        return;
+      }
+
+      // Sort by date, then kickoff time, and replace the current fixture list.
+      importedFixtures.sort((a, b) =>
+        a.dateObj - b.dateObj || a.kickoff.localeCompare(b.kickoff)
+      );
+
+      allParsedFixtures = importedFixtures;
+      inputEl.value = "";
+
+      currentCompetition = leagueSelectEl.value;
+      currentDivisions = selectedLeagues
+        .map(league => getLeagueDetails(league.name).division)
+        .sort((a, b) => a.localeCompare(b, undefined, { numeric: true }));
+
+      updateHeader();
+      applyScopeFilter();
+      scheduleCoinTossSave();
+
+      importStatusEl.textContent =
+        `Imported ${importedFixtures.length} fixtures across ${currentDivisions.length} division(s) from ${currentCompetition}.`;
+    });
+
+    /* =========================================================
+       10. MANUAL INPUT AND RESET
+       ========================================================= */
+
+    inputEl.addEventListener("input", () => {
+      allParsedFixtures = parseFixturesText(inputEl.value);
+      currentCompetition = "Manual fixtures";
+      currentDivisions = [];
+      updateHeader();
+      applyScopeFilter();
+      scheduleCoinTossSave();
+    });
+
+    document.getElementById("btnResetInput").addEventListener("click", () => {
+      if (isAnimating) return;
+
+      inputEl.value = "";
+      allParsedFixtures = [];
+      visibleFixtures = [];
+      currentCompetition = "";
+      currentDivisions = [];
+      updateHeader();
+      renderFixtures();
+      scheduleCoinTossSave();
+    });
+
+    /* =========================================================
+       11. DIAGNOSTICS: TEST THE ACTUAL DATA SOURCE
+       ========================================================= */
+
+    async function runDiagnostics() {
+      const button = document.getElementById("btnRunDiagnostics");
+      const databaseStatus = document.getElementById("databaseStatus");
+      const recordsStatus = document.getElementById("recordsStatus");
+      const randomStatus = document.getElementById("randomStatus");
+      const persistenceStatus = document.getElementById("persistenceStatus");
+      const output = document.getElementById("diagnosticOutput");
+
+      button.disabled = true;
+      button.textContent = "Running tests…";
+
+      databaseStatus.textContent = "Testing…";
+      recordsStatus.textContent = "Testing…";
+      randomStatus.textContent = "Testing…";
+      persistenceStatus.textContent = "Testing…";
+
+      const results = [];
+
+      try {
+        const response = await fetch(DATA_URL, { cache: "no-store" });
+        if (!response.ok) throw new Error(`HTTP ${response.status}`);
+
+        const data = await response.json();
+
+        if (!Array.isArray(data.leagues)) {
+          throw new Error("Fixture database structure is invalid.");
+        }
+
+        databaseStatus.textContent = "Available";
+        recordsStatus.textContent = `${data.leagues.length} divisions`;
+
+        const fixtureCount = data.leagues.reduce(
+          (total, league) => total + (Array.isArray(league.fixtures) ? league.fixtures.length : 0),
+          0
+        );
+
+        results.push("Fixture database: Successfully retrieved.");
+        results.push(`Fixture records: ${fixtureCount} fixtures across ${data.leagues.length} divisions.`);
+
+      } catch (error) {
+        databaseStatus.textContent = "Failed";
+        recordsStatus.textContent = "Unavailable";
+        results.push(`Fixture database failed: ${error.message}`);
+      }
+
+      try {
+        if (!window.crypto || !crypto.getRandomValues) {
+          throw new Error("Secure random generator unavailable.");
+        }
+
+        const testRandom = new Uint32Array(1);
+        crypto.getRandomValues(testRandom);
+
+        randomStatus.textContent = "Available";
+        results.push("Secure random generator: Available.");
+
+      } catch (error) {
+        randomStatus.textContent = "Failed";
+        results.push(`Random generator failed: ${error.message}`);
+      }
+
+      try {
+        await AppPersistence.test();
+        persistenceStatus.textContent = "Available";
+        results.push("Application persistence: IndexedDB save and read-back successful.");
+      } catch (error) {
+        persistenceStatus.textContent = "Failed";
+        results.push(`Application persistence failed: ${error.message}`);
+      }
+
+      output.textContent = results.join("\n");
+      button.disabled = false;
+      button.textContent = "Run Diagnostics";
+    }
+
+    document.getElementById("btnRunDiagnostics").addEventListener("click", runDiagnostics);
+
+    /* =========================================================
+       APPLICATION NAVIGATION
+       ========================================================= */
+
+    function showApplicationModule(moduleName) {
+      const showCoinToss = moduleName === "coinToss";
+      const coinTossView = document.getElementById("coinTossView");
+      const timerView = document.getElementById("tournamentTimerView");
+      const coinTossButton = document.getElementById("navCoinToss");
+      const timerButton = document.getElementById("navTournamentTimer");
+
+      coinTossView.hidden = !showCoinToss;
+      timerView.hidden = showCoinToss;
+
+      coinTossButton.classList.toggle("active", showCoinToss);
+      timerButton.classList.toggle("active", !showCoinToss);
+      coinTossButton.setAttribute("aria-selected", String(showCoinToss));
+      timerButton.setAttribute("aria-selected", String(!showCoinToss));
+
+      document.title = showCoinToss
+        ? "Nottingham Touch Leagues – Coin Toss"
+        : "Nottingham Touch Leagues – Tournament Timer";
+    }
+
+    document.getElementById("navCoinToss").addEventListener("click", () => {
+      showApplicationModule("coinToss");
+    });
+
+    document.getElementById("navTournamentTimer").addEventListener("click", () => {
+      showApplicationModule("tournamentTimer");
+    });
+
+    // Permanent, isolated organiser Sound Check. It never configures,
+    // starts, cancels or writes to the live tournament timer.
+    (() => {
+      const modeEl = document.getElementById("soundCheckMode");
+      const statusEl = document.getElementById("soundCheckStatus");
+      const reportEl = document.getElementById("soundCheckReport");
+      const fullBtn = document.getElementById("btnSoundCheckFull");
+      const hooterBtn = document.getElementById("btnSoundCheckHooter");
+      const validateBtn = document.getElementById("btnSoundCheckValidate");
+      const stopBtn = document.getElementById("btnSoundCheckStop");
+      const controller = window.NTLApp?.tournamentAudio;
+      if (!controller || !fullBtn) return;
+      const renderLog = (log) => {
+        reportEl.innerHTML = log.length ? `<ul style="padding-left:20px;margin:0">${log.map(item => `<li><strong>${item.status.toUpperCase()}</strong> · ${item.at} · ${String(item.detail).replace(/[&<>"]/g, ch => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[ch]))}</li>`).join("")}</ul>` : "No test events yet.";
+      };
+      const setBusy = busy => { fullBtn.disabled = hooterBtn.disabled = validateBtn.disabled = busy; stopBtn.disabled = !busy; };
+      const run = async kind => {
+        setBusy(true); statusEl.textContent = "Preparing audio…"; reportEl.textContent = "Starting test…";
+        try {
+          await controller.runSoundCheck(kind, modeEl.value, update => {
+            renderLog(update.log || []);
+            if (update.item) statusEl.textContent = update.item.detail;
+          });
+          statusEl.textContent = "Test finished. Check the report and confirm the speaker is audible.";
+        } catch (error) {
+          statusEl.textContent = error.message || "Sound Check could not be started.";
+        } finally {
+          setBusy(false);
+        }
+      };
+      fullBtn.addEventListener("click", () => run("full"));
+      hooterBtn.addEventListener("click", () => run("hooter"));
+      stopBtn.addEventListener("click", () => { controller.stopSoundCheck(); statusEl.textContent = "Stopping sound check…"; });
+      validateBtn.addEventListener("click", () => {
+        const result = controller.validateSequence(modeEl.value);
+        statusEl.textContent = result.passed ? `Sequence validation passed: ${result.summary}` : `Sequence validation failed: ${result.summary}`;
+        reportEl.innerHTML = `<p><strong>${result.passed ? "PASS" : "FAIL"} — ${result.summary}</strong></p><ul style="padding-left:20px;margin:0">${result.checks.map(c => `<li><strong>${c.pass ? "PASS" : "FAIL"}</strong> · ${c.name} — ${c.detail}</li>`).join("")}</ul>`;
+      });
+      stopBtn.disabled = true;
+    })();
+
+    /* =========================================================
+       OPTION A — SIMPLE TOURNAMENT TIMER USER INTERFACE
+       Uses the existing timestamp-driven engine and persistence.
+       ========================================================= */
+    (() => {
+      const $ = id => document.getElementById(id);
+      const formIds = ["setupHalves", "setupDuration", "setupHalfTime", "setupInterval", "setupSlots", "setupAudioMode"];
+      const SETTINGS_KEY = "ntlSimpleTimerSetupV1";
+      let lastSnapshot = TournamentTimerEngine.getSnapshot();
+      let wakeLock = null;
+      let uiHeartbeat = null;
+      const readSettings = () => ({
+        halves: Number($("setupHalves").value), duration: Number($("setupDuration").value),
+        halfTime: Number($("setupHalfTime").value) * 60, interval: Number($("setupInterval").value) * 60,
+        slots: Number($("setupSlots").value), audioMode: $("setupAudioMode").value
+      });
+      const validateSettings = v => {
+        if (!Number.isInteger(v.duration) || v.duration < 1 || v.duration > 120) return "Playing time must be between 1 and 120 minutes.";
+        if (!Number.isInteger(v.slots) || v.slots < 1 || v.slots > 100) return "Fixture time slots must be between 1 and 100.";
+        if (v.halves === 2 && (!Number.isInteger(v.halfTime) || v.halfTime < 120 || v.halfTime > 300)) return "Half-time must be between 2 and 5 minutes.";
+        if (!Number.isInteger(v.interval) || v.interval < 300 || v.interval > 1200) return "The interval between fixture slots must be between 5 and 20 minutes.";
+        if (v.halves === 2 && v.audioMode === "announced" && v.halfTime < 120) return "Announced Fixtures requires at least 120 seconds of half-time for two-half matches.";
+        return "";
+      };
+      const updateHalfTimeControl = () => { const single = $("setupHalves").value === "1"; $("setupHalfTime").disabled = single; $("setupHalfTime").closest(".setup-field").style.opacity = single ? ".5" : "1"; };
+      const updateRangeLabels = () => {
+        $("setupHalfTimeValue").textContent = `${$("setupHalfTime").value} minutes`;
+        $("setupIntervalValue").textContent = `${$("setupInterval").value} minutes`;
+      };
+      try {
+        const saved = JSON.parse(localStorage.getItem(SETTINGS_KEY) || "null");
+        if (saved) {
+          $("setupHalves").value = String(saved.halves ?? 2);
+          $("setupDuration").value = saved.duration ?? 10;
+          $("setupHalfTime").value = Math.min(5, Math.max(2, Math.round((saved.halfTime ?? 120) / 60)));
+          $("setupInterval").value = Math.min(20, Math.max(5, Math.round((saved.interval ?? 300) / 60)));
+          $("setupSlots").value = saved.slots ?? 1;
+          $("setupAudioMode").value = saved.audioMode || "announced";
+        }
+      } catch (_) {}
+      updateHalfTimeControl();
+      updateRangeLabels();
+      $("setupHalves").addEventListener("change", () => { updateHalfTimeControl(); saveSettings(false); renderSetupSummary(); });
+      ["setupHalfTime", "setupInterval"].forEach(id => $(id).addEventListener("input", () => { updateRangeLabels(); renderSetupSummary(); }));
+      function renderSetupSummary() {
+        const v = readSettings();
+        const summary = $("liveSetupSummary");
+        if (!summary) return;
+        const fmt = (value, unit) => `${value} ${unit}${value === 1 ? "" : "s"}`;
+        const items = [
+          ["Match format", v.halves === 2 ? "Two halves" : "Single half"],
+          ["Playing time", `${v.duration} min${v.halves === 2 ? " per half" : ""}`],
+          ...(v.halves === 2 ? [["Half-time", fmt(v.halfTime / 60, "minute")]] : []),
+          ["Between slots", fmt(v.interval / 60, "minute")],
+          ["Fixture time slots", String(v.slots)],
+          ["Audio mode", v.audioMode === "announced" ? "Announced Fixtures" : "Hooters Only"]
+        ];
+        summary.innerHTML = items.map(([label, value]) => `<div class="config-item"><span>${esc(label)}</span><strong>${esc(value)}</strong></div>`).join("");
+      }
+      function saveSettings(showMessage = true) {
+        const v = readSettings(); const error = validateSettings(v);
+        $("setupValidation").textContent = error || (showMessage ? "Settings saved on this device." : "Settings are valid.");
+        $("setupValidation").style.color = error ? "#b42318" : "";
+        if (error) return false;
+        updateRangeLabels();
+        renderSetupSummary();
+        try { localStorage.setItem(SETTINGS_KEY, JSON.stringify(v)); } catch (_) { $("setupValidation").textContent = "Browser storage is unavailable; settings may not persist."; }
+        return true;
+      }
+      renderSetupSummary();
+      $("btnConfirmTimerSetup").addEventListener("click", () => {
+        if (!saveSettings(true)) return;
+        setTimerTab("live");
+        $("timerIdlePanel").hidden = false;
+        $("timerLivePanel").hidden = true;
+      });
+      formIds.forEach(id => $(id).addEventListener("change", () => saveSettings(false)));
+      function setTimerTab(tab) {
+        document.querySelectorAll("[data-timer-tab]").forEach(b => b.classList.toggle("active", b.dataset.timerTab === tab));
+        $("timerLiveTab").hidden = tab !== "live";
+        $("timerSetupTab").hidden = tab !== "setup";
+      }
+      document.querySelectorAll("[data-timer-tab]").forEach(b => b.addEventListener("click", () => setTimerTab(b.dataset.timerTab)));
+      const settingsDialog = $("settingsDialog");
+      $("btnOpenSettings").addEventListener("click", () => { renderHistory(TournamentTimerEngine.getSnapshot()); settingsDialog.showModal(); });
+      $("btnCloseSettings").addEventListener("click", () => settingsDialog.close());
+      settingsDialog.addEventListener("click", event => { if (event.target === settingsDialog) settingsDialog.close(); });
+      document.querySelectorAll("[data-settings-section]").forEach(button => button.addEventListener("click", () => {
+        document.querySelectorAll("[data-settings-section]").forEach(item => item.classList.toggle("active", item === button));
+        $("settingsSoundSection").hidden = button.dataset.settingsSection !== "sound";
+        $("settingsHistorySection").hidden = button.dataset.settingsSection !== "history";
+        if (button.dataset.settingsSection === "history") renderHistory(TournamentTimerEngine.getSnapshot());
+      }));
+      async function requestWakeLock() {
+        try { if ("wakeLock" in navigator && !wakeLock) wakeLock = await navigator.wakeLock.request("screen"); } catch (_) { /* Optional browser capability. */ }
+      }
+      async function releaseWakeLock() { try { if (wakeLock) { await wakeLock.release(); wakeLock = null; } } catch (_) {} }
+      document.addEventListener("visibilitychange", async () => {
+        if (document.visibilityState === "visible") {
+          await TournamentTimerEngine.tick();
+          if (["running", "paused"].includes(TournamentTimerEngine.getSnapshot().status)) requestWakeLock();
+        }
+      });
+      async function startTournament() {
+        if (!saveSettings(false)) return;
+        const v = readSettings();
+        if (!["idle", "completed"].includes(TournamentTimerEngine.getSnapshot().status)) { $("setupValidation").textContent = "Cancel the current timer before starting a new tournament."; return; }
+        const games = Array.from({length:v.slots}, (_, i) => ({
+          id: `slot-${i+1}`, label: `Fixture Time Slot ${i+1}`, halves: v.halves,
+          halfDurationSeconds: v.duration * 60, halfTimeSeconds: v.halves === 2 ? v.halfTime : 0,
+          intervalAfterSeconds: i < v.slots - 1 ? v.interval : 0,
+          preGameWarningSeconds: 65, resultRequired: false
+        }));
+        const overlay = $("audioCompileOverlay");
+        const message = $("audioCompileMessage");
+        const progress = $("audioCompileProgress");
+        const percent = $("audioCompilePercent");
+        const showProgress = (value, text) => { message.textContent = text; progress.style.width = `${value}%`; percent.textContent = `${value}%`; };
+        overlay.hidden = false;
+        $("btnStartTournamentLive").disabled = true;
+        try {
+          // Resume the native browser audio clock directly inside the user's tap.
+          await TournamentAudioController.beginProgrammePreparation();
+          showProgress(5, "Validating tournament settings…");
+          await TournamentTimerEngine.configure(games, {audioMode:v.audioMode, scheduleMode:"sequential"});
+          const compiled = await TournamentAudioController.compileProgramme(showProgress);
+          showProgress(100, `${compiled.eventCount} events ready. Starting tournament…`);
+          const started = await TournamentTimerEngine.start();
+          TournamentAudioController.startProgramme(started.phaseStartedAt);
+          await requestWakeLock();
+          overlay.hidden = true;
+          setTimerTab("live");
+          $("timerSetupPanel").hidden = true; $("timerLivePanel").hidden = false;
+          renderLive(TournamentTimerEngine.getSnapshot());
+        } catch (error) {
+          TournamentAudioController.cancelProgramme();
+          if (TournamentTimerEngine.getSnapshot().status === "running") await TournamentTimerEngine.cancel();
+          overlay.hidden = true;
+          $("setupValidation").textContent = `Tournament not started: ${error.message}`;
+          $("setupValidation").style.color = "#b42318";
+        } finally {
+          $("btnStartTournamentLive").disabled = false;
+        }
+      }
+      $("btnStartTournamentLive").addEventListener("click", startTournament);
+      $("btnOpenTimerSettings").addEventListener("click", () => setTimerTab("setup"));
+      $("btnCloseCompleted").addEventListener("click", () => {
+        $("timerLivePanel").hidden = true;
+        $("timerIdlePanel").hidden = false;
+        setTimerTab("live");
+        renderSetupSummary();
+      });
+      $("btnCancelTimer").addEventListener("click", async () => {
+        if (!confirm("Cancel this tournament timer? Your settings will be retained.")) return;
+        try {
+          await TournamentTimerEngine.cancel();
+          TournamentAudioController.cancelProgramme();
+          await releaseWakeLock();
+
+          // Return explicitly to the setup form. Do not render the live/idle
+          // timer summary after cancellation.
+          $("timerLivePanel").hidden = true;
+          $("timerIdlePanel").hidden = true;
+          $("timerSetupPanel").hidden = false;
+          $("timerLiveTab").hidden = true;
+          $("timerSetupTab").hidden = false;
+          setTimerTab("setup");
+          saveSettings(false);
+        } catch (error) {
+          $("liveRecoveryNote").textContent = `Could not cancel timer: ${error.message}`;
+        }
+      });
+      function formatClock(ms) { const total = Math.max(0, Math.floor(ms / 1000)); return `${String(Math.floor(total/60)).padStart(2,"0")}:${String(total%60).padStart(2,"0")}`; }
+      function renderLive(snap) {
+        lastSnapshot = snap;
+        const running = snap.status === "running", paused = snap.status === "paused";
+        $("liveStatus").textContent = running ? "RUNNING" : paused ? "PAUSED — CANCEL AND RESTART" : snap.status.toUpperCase();
+        $("liveSlot").textContent = `FIXTURE TIME SLOT ${Math.min(snap.gameIndex+1, Math.max(1,snap.gameCount))} OF ${snap.gameCount || readSettings().slots}`;
+        const phase = snap.phase?.type || "idle";
+        const elapsedPhases = ["half-1", "half-2"].includes(phase);
+        const label = ({"half-1":"FIRST HALF", "half-2":"SECOND HALF", "half-time":"HALF TIME", "between-games":"INTERVAL", "pre-game-warning":"PRE-MATCH WARNING", "scheduled-wait":"WAITING TO START", "result-interval":"RESULT INTERVAL", "extra-time":"EXTRA TIME", "result-required-interval":"INTERVAL", "idle":"READY"})[phase] || (snap.status === "completed" ? "TOURNAMENT COMPLETE" : phase.toUpperCase());
+        const completed = snap.status === "completed";
+        $("livePhase").textContent = completed ? "TOURNAMENT COMPLETE" : label;
+        const clockMs = completed ? 0 : (elapsedPhases ? snap.elapsedMs : snap.remainingMs);
+        $("liveClock").textContent = formatClock(clockMs);
+        $("liveClockCaption").textContent = completed ? "TOURNAMENT FINISHED" : (elapsedPhases ? "ELAPSED PLAYING TIME" : (phase === "half-time" ? "TIME UNTIL SECOND HALF" : phase.includes("interval") || phase === "between-games" ? "TIME UNTIL NEXT FIXTURE SLOT" : "TIME REMAINING"));
+        const nextIndex = snap.gameIndex + 1;
+        $("liveNextSlot").textContent = completed ? "NO FURTHER FIXTURES" : (nextIndex < snap.gameCount ? `FIXTURE TIME SLOT ${nextIndex+1}` : "FINAL FIXTURE SLOT");
+        if (!completed && nextIndex < snap.gameCount) {
+          const game = snap.game || {};
+          let remainingToNext = snap.remainingMs;
+          if (phase === "pre-game-warning") remainingToNext += (game.halves === 2 ? game.halfDurationSeconds * 2 + game.halfTimeSeconds : game.halfDurationSeconds) * 1000 + (game.intervalAfterSeconds || 0) * 1000;
+          else if (phase === "half-1") remainingToNext += ((game.halves === 2 ? game.halfTimeSeconds + game.halfDurationSeconds : 0) + (game.intervalAfterSeconds || 0)) * 1000;
+          else if (phase === "half-time") remainingToNext += (game.halfDurationSeconds + (game.intervalAfterSeconds || 0)) * 1000;
+          else if (phase === "half-2") remainingToNext += (game.intervalAfterSeconds || 0) * 1000;
+          $("liveNextCountdown").textContent = formatClock(remainingToNext);
+        } else $("liveNextCountdown").textContent = "—";
+        $("btnCancelTimer").disabled = snap.status === "idle" || completed;
+        $("liveControlRow").hidden = completed;
+        $("liveCompletionActions").hidden = !completed;
+        $("timerIdlePanel").hidden = running || completed;
+        $("timerLivePanel").hidden = !(running || paused || snap.status === "completed");
+        renderHistory(snap);
+      }
+      function renderHistory(snap) {
+        const events = snap.eventLog || [];
+        $("timerHistoryOutput").innerHTML = events.length ? `<ol style="padding-left:22px">${events.slice().reverse().map(e => `<li><strong>${String(e.type).replace(/-/g," ")}</strong> — ${new Date(e.at).toLocaleTimeString("en-GB")}${e.phase ? ` · ${e.phase}` : ""}</li>`).join("")}</ol>` : "No timer events recorded yet.";
+      }
+      TournamentTimerEngine.subscribe(renderLive);
+      uiHeartbeat = setInterval(async () => { await TournamentTimerEngine.tick(); const snap = TournamentTimerEngine.getSnapshot(); if (snap.status === "completed") releaseWakeLock(); renderLive(snap); }, 500);
+      const restored = TournamentTimerEngine.getSnapshot();
+      if (["running", "paused", "completed"].includes(restored.status)) {
+        $("timerIdlePanel").hidden = restored.status !== "completed";
+        $("timerLivePanel").hidden = false;
+        setTimerTab("live");
+        renderLive(restored);
+        if (restored.status === "running") requestWakeLock();
+      } else {
+        $("timerIdlePanel").hidden = true;
+        $("timerLivePanel").hidden = true;
+        setTimerTab("setup");
+      }
+      window.addEventListener("pagehide", () => { /* Timestamp state persists; do not depend on this handler running. */ });
+    })();
+
+    /* =========================================================
+       12. START THE APP
+       ========================================================= */
+
+    // Initialise shared application storage independently of the fixture cache.
+    // A storage failure must not prevent the existing Coin Toss module from loading.
+    async function startApplication() {
+      updateHeader();
+      try {
+        await openAppDatabase();
+        await AppPersistence.cleanup();
+      } catch (error) {
+        document.getElementById("persistenceStatus").textContent = "Unavailable";
+        console.warn("Application persistence could not be initialised:", error);
+      }
+
+      // Restore timer state independently; failures must not affect Coin Toss.
+      try { await TournamentTimerEngine.restore(); } catch (error) { console.warn("Unable to restore Tournament Timer state:", error); }
+      // AUD-007: do not start the legacy 200ms HTMLAudio scheduler.
+      // Live tournament cues are owned exclusively by the compiled Web Audio programme.
+      // Sound Check remains available on demand through its isolated controller methods.
+
+      // Load fixture metadata first so saved competition/division selections can be restored.
+      await loadFixtureDatabase();
+      try {
+        const restored = await restoreCoinTossState();
+        if (restored) importStatusEl.textContent += " Previous Coin Toss session restored.";
+      } catch (error) {
+        console.warn("Unable to restore Coin Toss state:", error);
+      }
+    }
+
+    startApplication();
+  </script>
+</body>
+</html>
