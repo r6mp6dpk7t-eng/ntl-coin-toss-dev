@@ -1,0 +1,172 @@
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>TouchTimer AUD-010</title>
+<style>
+  body {
+    font-family: system-ui, sans-serif;
+    padding: 24px;
+    max-width: 500px;
+    margin: auto;
+  }
+  button {
+    padding: 16px 24px;
+    margin: 8px 4px;
+    font-size: 18px;
+  }
+  #status {
+    margin-top: 20px;
+    white-space: pre-wrap;
+    line-height: 1.6;
+  }
+</style>
+</head>
+<body>
+
+<h1>TouchTimer AUD-010</h1>
+<p>HTML audio and background JavaScript timer test.</p>
+
+<button id="start">START – 30 seconds</button>
+<button id="stop">STOP</button>
+
+<audio id="testAudio" playsinline></audio>
+
+<div id="status">Ready.</div>
+
+<script>
+const audio = document.getElementById("testAudio");
+const status = document.getElementById("status");
+const startButton = document.getElementById("start");
+
+let timer = null;
+let loopURL;
+let alertURL;
+
+// Generate simple PCM WAV audio locally.
+function makeWav(notes) {
+  const rate = 22050;
+  const samples = [];
+
+  for (const [frequency, duration] of notes) {
+    const count = Math.floor(rate * duration);
+
+    for (let i = 0; i < count; i++) {
+      const fade = Math.min(1, i / 300, (count - i) / 300);
+      const value = frequency === 0 ? 0 :
+        Math.sin(2 * Math.PI * frequency * i / rate)
+        * 0.25 * Math.max(0, fade);
+
+      samples.push(value);
+    }
+  }
+
+  const buffer = new ArrayBuffer(44 + samples.length * 2);
+  const view = new DataView(buffer);
+
+  function writeText(offset, value) {
+    for (let i = 0; i < value.length; i++)
+      view.setUint8(offset + i, value.charCodeAt(i));
+  }
+
+  writeText(0, "RIFF");
+  view.setUint32(4, 36 + samples.length * 2, true);
+  writeText(8, "WAVE");
+  writeText(12, "fmt ");
+  view.setUint32(16, 16, true);
+  view.setUint16(20, 1, true);
+  view.setUint16(22, 1, true);
+  view.setUint32(24, rate, true);
+  view.setUint32(28, rate * 2, true);
+  view.setUint16(32, 2, true);
+  view.setUint16(34, 16, true);
+  writeText(36, "data");
+  view.setUint32(40, samples.length * 2, true);
+
+  samples.forEach((sample, i) => {
+    view.setInt16(44 + i * 2,
+      Math.round(sample * 32767), true);
+  });
+
+  return URL.createObjectURL(
+    new Blob([buffer], {type: "audio/wav"})
+  );
+}
+
+// First sound: repeating low two-tone pattern.
+loopURL = makeWav([
+  [440, 0.25], [0, 0.25],
+  [440, 0.25], [0, 0.25]
+]);
+
+// Second sound: clearly different three-note alert.
+alertURL = makeWav([
+  [880, 0.20], [0, 0.12],
+  [660, 0.20], [0, 0.12],
+  [1046, 0.45]
+]);
+
+function log(message) {
+  status.textContent += "\n" + message;
+}
+
+startButton.addEventListener("click", async () => {
+  clearTimeout(timer);
+
+  status.textContent = "Starting test...";
+
+  audio.pause();
+  audio.src = loopURL;
+  audio.loop = true;
+  audio.volume = 0.25;
+
+  try {
+    await audio.play();
+
+    const startedAt = Date.now();
+    const deadline = startedAt + 30000;
+
+    log("First audio started.");
+    log("Timer deadline: " +
+      new Date(deadline).toLocaleTimeString());
+
+    timer = setTimeout(async () => {
+      const firedAt = Date.now();
+
+      log("TIMER CALLBACK EXECUTED: " +
+        new Date(firedAt).toLocaleTimeString());
+
+      log("Callback delay: " +
+        (firedAt - deadline) + " ms");
+
+      audio.pause();
+      audio.src = alertURL;
+      audio.loop = false;
+
+      try {
+        await audio.play();
+        log("SECOND AUDIO PLAY() SUCCEEDED.");
+      } catch (error) {
+        log("SECOND AUDIO PLAY() FAILED: " +
+          error.message);
+      }
+
+    }, 30000);
+
+  } catch (error) {
+    log("INITIAL AUDIO FAILED: " + error.message);
+  }
+});
+
+document.getElementById("stop").addEventListener("click", () => {
+  clearTimeout(timer);
+  audio.pause();
+  audio.currentTime = 0;
+  log("Test stopped.");
+});
+
+</script>
+</body>
+</html>
