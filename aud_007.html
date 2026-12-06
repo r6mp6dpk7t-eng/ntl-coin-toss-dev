@@ -1089,7 +1089,7 @@
           <div style="border-top:1px solid var(--border,#ddd);padding-top:14px;display:flex;justify-content:space-between;align-items:center;gap:12px"><div><div class="small muted">NEXT FIXTURE TIME SLOT</div><strong id="liveNextSlot">—</strong></div><div id="liveNextCountdown" style="font-size:1.5rem;font-weight:750;font-variant-numeric:tabular-nums">—</div></div>
           <div id="liveControlRow" style="display:flex;gap:10px;flex-wrap:wrap;margin-top:18px"><button type="button" class="btn-outline" id="btnCancelTimer">Cancel tournament</button></div>
           <div id="liveCompletionActions" hidden style="display:flex;gap:10px;flex-wrap:wrap;margin-top:18px"><button type="button" class="btn-primary" id="btnCloseCompleted">Close</button></div>
-          <p class="small muted" id="liveRecoveryNote" style="margin-top:12px">Audio is pre-scheduled as one continuous Web Audio programme. Background playback must be validated on each supported device/browser.</p>
+          <p class="small muted" id="liveRecoveryNote" style="margin-top:12px">Tournament cues use a persistent HTML audio stream and the timer’s scheduled event timeline.</p>
         </div>
       </section>
       <section id="timerSetupTab" class="timer-tab">
@@ -1516,7 +1516,7 @@
       function getProgrammeTimeline() {
         if (!state.games.length) throw new Error("Configure the tournament schedule before compiling audio.");
         if (state.scheduleMode !== "sequential") {
-          throw new Error("The current audio programme supports sequential fixture schedules only.");
+          throw new Error("The tournament timer supports sequential fixture schedules only.");
         }
         const timeline = [];
         let offsetMs = 0;
@@ -1691,9 +1691,11 @@
 
 
     /* =========================================================
-       TOURNAMENT AUDIO CONTROLLER — STAGE 4.2 AUDIO MODES
-       Audio follows absolute timer timestamps. It never drives
-       or changes the timer engine.
+       TOURNAMENT AUDIO CONTROLLER — SINGLE HTML MEDIA SCHEDULER
+       One persistent live HTMLAudioElement owns tournament audio.
+       The timer engine supplies absolute event timestamps; this
+       controller schedules those events and never advances time.
+       Sound Check has its own isolated HTMLAudioElement.
        ========================================================= */
     const TournamentAudioController = (() => {
       const AUDIO_PATHS = {
@@ -1707,135 +1709,179 @@
       const FIRED_KEY = "ntlTournamentAudioFiredV2";
       const WARNING_60_CLIP_MS = 3474;
       const WARNING_60_LEAD_MS = 60000;
-      const LATE_EVENT_LIMIT_MS = 2500;
 
       let enabled = true;
-      let unlocked = false;
-      let active = false;
+      let liveActive = false;
+      let liveReady = false;
       let fired = new Set();
       let pendingEvents = new Map();
-      let audioElements = {};
-      let pollHandle = null;
-      let unsubscribe = null;
+      let eventTimers = new Map();
       let lastSnapshot = null;
-      let unlockListenerInstalled = false;
+      let liveAudioElement = null;
+      let soundCheckAudioElement = null;
+      let liveLoopURL = null;
+      let livePlaybackPromise = Promise.resolve(true);
+      let unsubscribe = null;
       let soundCheckRunId = 0;
       let soundCheckAbort = false;
       let soundCheckBusy = false;
       let soundCheckLog = [];
-      let playbackQueue = Promise.resolve();
 
       function readFired() {
-        try {
-          fired = new Set(JSON.parse(localStorage.getItem(FIRED_KEY) || "[]"));
-        } catch (_) {
-          fired = new Set();
-        }
+        try { fired = new Set(JSON.parse(localStorage.getItem(FIRED_KEY) || "[]")); }
+        catch (_) { fired = new Set(); }
       }
 
       function persistFired() {
-        try {
-          localStorage.setItem(FIRED_KEY, JSON.stringify([...fired].slice(-500)));
-        } catch (error) {
-          console.warn("Tournament audio history could not be saved:", error);
-        }
+        try { localStorage.setItem(FIRED_KEY, JSON.stringify([...fired].slice(-500))); }
+        catch (error) { console.warn("Tournament audio history could not be saved:", error); }
       }
 
-      // Use ONE persistent HTMLAudioElement for every clip. iOS Safari can
-      // reject playback when a different Audio element is created and played
-      // later outside the original user gesture. Reusing the same element
-      // keeps the playback permission associated with the organiser's tap.
-      let sharedAudioElement = null;
+      function makeKeepAliveWav() {
+        // A quiet, brief tone followed by silence keeps a real HTML media
+        // stream active between cues, using the same media-element approach
+        // proven by AUD-010. It is intentionally very low level.
+        const rate = 22050;
+        const durationSeconds = 4;
+        const count = rate * durationSeconds;
+        const buffer = new ArrayBuffer(44 + count * 2);
+        const view = new DataView(buffer);
+        const writeText = (offset, value) => {
+          for (let i = 0; i < value.length; i++) view.setUint8(offset + i, value.charCodeAt(i));
+        };
+        writeText(0, "RIFF");
+        view.setUint32(4, 36 + count * 2, true);
+        writeText(8, "WAVE");
+        writeText(12, "fmt ");
+        view.setUint32(16, 16, true);
+        view.setUint16(20, 1, true);
+        view.setUint16(22, 1, true);
+        view.setUint32(24, rate, true);
+        view.setUint32(28, rate * 2, true);
+        view.setUint16(32, 2, true);
+        view.setUint16(34, 16, true);
+        writeText(36, "data");
+        view.setUint32(40, count * 2, true);
+        for (let i = 0; i < count; i++) {
+          const fade = Math.min(1, i / 300, (count * 0.12 - i) / 300);
+          const sample = i < rate * 0.12
+            ? Math.sin(2 * Math.PI * 440 * i / rate) * 0.04 * Math.max(0, fade)
+            : 0;
+          view.setInt16(44 + i * 2, Math.round(sample * 32767), true);
+        }
+        return URL.createObjectURL(new Blob([buffer], { type: "audio/wav" }));
+      }
+
+      function ensureLiveAudio() {
+        if (!liveAudioElement) {
+          liveAudioElement = new Audio();
+          liveAudioElement.preload = "auto";
+          liveAudioElement.playsInline = true;
+          liveAudioElement.setAttribute("playsinline", "");
+          liveLoopURL = makeKeepAliveWav();
+        }
+        return liveAudioElement;
+      }
+
+      function ensureSoundCheckAudio() {
+        if (!soundCheckAudioElement) {
+          soundCheckAudioElement = new Audio();
+          soundCheckAudioElement.preload = "auto";
+          soundCheckAudioElement.playsInline = true;
+          soundCheckAudioElement.setAttribute("playsinline", "");
+        }
+        return soundCheckAudioElement;
+      }
 
       function configure(paths = {}) {
         Object.keys(AUDIO_PATHS).forEach(key => {
-          if (typeof paths[key] === "string" && paths[key].trim()) {
-            AUDIO_PATHS[key] = paths[key].trim();
-          }
+          if (typeof paths[key] === "string" && paths[key].trim()) AUDIO_PATHS[key] = paths[key].trim();
         });
-        if (sharedAudioElement) {
-          try { sharedAudioElement.pause(); sharedAudioElement.src = AUDIO_PATHS.hooter; sharedAudioElement.load(); } catch (_) {}
-        }
         return getStatus();
       }
 
-      function ensureAudio() {
-        if (typeof Audio === "undefined") return;
-        if (!sharedAudioElement) {
-          sharedAudioElement = new Audio();
-          sharedAudioElement.preload = "auto";
-          sharedAudioElement.playsInline = true;
-        }
-        Object.keys(AUDIO_PATHS).forEach(key => { audioElements[key] = sharedAudioElement; });
-      }
-
-      function unlock() {
-        // Call from a direct user interaction. iOS Safari requires this
-        // gesture before it will allow later scheduled audio playback.
-        ensureAudio();
-        const element = audioElements.hooter || new Audio();
-        const wasMuted = element.muted;
-        const previousVolume = element.volume;
-
-        element.muted = true;
-        element.volume = 0;
-
-        let attempt;
-        try {
-          attempt = element.play();
-        } catch (error) {
-          element.muted = wasMuted;
-          element.volume = previousVolume;
-          return Promise.resolve(false);
-        }
-
-        if (attempt && typeof attempt.then === "function") {
-          return attempt.then(() => {
-            element.pause();
-            try { element.currentTime = 0; } catch (_) {}
-            element.muted = wasMuted;
-            element.volume = previousVolume;
-            unlocked = true;
-            return true;
-          }).catch(() => {
-            element.muted = wasMuted;
-            element.volume = previousVolume;
-            return false;
-          });
-        }
-
-        element.pause();
-        element.muted = wasMuted;
-        element.volume = previousVolume;
-        unlocked = true;
-        return Promise.resolve(true);
-      }
-
-      function installUnlockGesture() {
-        if (unlockListenerInstalled || typeof document === "undefined") return;
-        unlockListenerInstalled = true;
-
-        const tryUnlock = () => {
-          unlock().then(success => {
-            if (success) {
-              document.removeEventListener("pointerdown", tryUnlock, true);
-              document.removeEventListener("touchstart", tryUnlock, true);
-              document.removeEventListener("click", tryUnlock, true);
-            }
-          });
-        };
-
-        // Any first tap/click in the app can unlock audio. No extra setup
-        // screen is required; the listener removes itself after success.
-        document.addEventListener("pointerdown", tryUnlock, true);
-        document.addEventListener("touchstart", tryUnlock, true);
-        document.addEventListener("click", tryUnlock, true);
-      }
-
-      function addEvents(events) {
-        events.forEach(event => {
-          if (!fired.has(event.id)) pendingEvents.set(event.id, event);
+      // IMPORTANT: call this directly from the Start button's click stack,
+      // before the first await, so iOS receives the original user gesture.
+      function startLivePlayback() {
+        if (soundCheckBusy) throw new Error("Stop the Sound Check before starting a tournament.");
+        const audio = ensureLiveAudio();
+        audio.pause();
+        audio.src = liveLoopURL;
+        audio.loop = true;
+        audio.volume = 0.25;
+        audio.muted = false;
+        try { audio.currentTime = 0; } catch (_) {}
+        const attempt = audio.play();
+        livePlaybackPromise = Promise.resolve(attempt).then(() => {
+          liveReady = true;
+          liveActive = true;
+          return true;
+        }).catch(error => {
+          liveReady = false;
+          liveActive = false;
+          throw error;
         });
+        return livePlaybackPromise;
+      }
+
+      function stopLivePlayback() {
+        liveActive = false;
+        liveReady = false;
+        clearScheduledEvents();
+        if (liveAudioElement) {
+          try { liveAudioElement.pause(); liveAudioElement.removeAttribute("src"); liveAudioElement.load(); } catch (_) {}
+        }
+        return true;
+      }
+
+      function playLiveCue(event) {
+        if (!liveActive || !liveReady || !enabled) return Promise.resolve(false);
+        const audio = ensureLiveAudio();
+        const source = new URL(AUDIO_PATHS[event.clip], document.baseURI).href;
+        const play = async () => {
+          try {
+            audio.pause();
+            audio.loop = false;
+            audio.src = source;
+            audio.load();
+            try { audio.currentTime = 0; } catch (_) {}
+            await audio.play();
+            await new Promise(resolve => {
+              let settled = false;
+              const finish = () => {
+                if (settled) return;
+                settled = true;
+                audio.removeEventListener("ended", finish);
+                audio.removeEventListener("error", finish);
+                clearTimeout(fallback);
+                resolve();
+              };
+              const fallback = setTimeout(finish, 15000);
+              audio.addEventListener("ended", finish, { once: true });
+              audio.addEventListener("error", finish, { once: true });
+            });
+            fired.add(event.id);
+            persistFired();
+            return true;
+          } catch (error) {
+            fired.add(event.id);
+            persistFired();
+            console.warn(`Tournament cue playback failed (${event.clip}):`, error);
+            return false;
+          } finally {
+            if (liveActive) {
+              audio.src = liveLoopURL;
+              audio.loop = true;
+              try { audio.currentTime = 0; } catch (_) {}
+              try { await audio.play(); } catch (error) {
+                liveReady = false;
+                console.warn("Tournament audio keep-alive could not be resumed:", error);
+              }
+            }
+          }
+        };
+        livePlaybackPromise = livePlaybackPromise.catch(() => false).then(play);
+        return livePlaybackPromise;
       }
 
       function scheduleFor(snapshot) {
@@ -1844,15 +1890,10 @@
         const gameId = game?.id || `game-${snapshot?.gameIndex ?? 0}`;
         const audioMode = snapshot?.audioMode === "hooters-only" ? "hooters-only" : "announced";
         const events = [];
-
         if (!Number.isFinite(snapshot?.phaseEndsAt)) return events;
 
-        // Work out the next start of play. In announced mode the warning
-        // phase/half-time phase schedules the complete sequence backwards
-        // from that absolute start timestamp.
         let playStartAt = null;
         let playPhase = null;
-
         if (phase === "pre-game-warning") {
           playStartAt = snapshot.phaseEndsAt;
           playPhase = "half-1";
@@ -1860,219 +1901,96 @@
           playStartAt = snapshot.phaseEndsAt;
           playPhase = "half-2";
         } else if (audioMode === "hooters-only" && phase === "half-1") {
-          // Hooters-only mode has no pre-game warning phase. Use the actual
-          // start timestamp of the first playing half instead.
           playStartAt = snapshot.phaseStartedAt;
           playPhase = "half-1";
         }
 
         if (playStartAt != null) {
           const token = `${gameId}:${playPhase}:${playStartAt}`;
-
           if (audioMode === "announced") {
             events.push(
-              {
-                id: `${token}:warning60`,
-                at: playStartAt - WARNING_60_LEAD_MS - WARNING_60_CLIP_MS,
-                clip: "warning60"
-              },
-              {
-                id: `${token}:fieldCall`,
-                at: playStartAt - 57000,
-                clip: "fieldCall"
-              },
-              {
-                id: `${token}:warning30`,
-                at: playStartAt - 30000,
-                clip: "warning30"
-              },
-              {
-                id: `${token}:standby`,
-                at: playStartAt - 10000,
-                clip: "standby"
-              }
+              { id: `${token}:warning60`, at: playStartAt - WARNING_60_LEAD_MS - WARNING_60_CLIP_MS, clip: "warning60" },
+              { id: `${token}:fieldCall`, at: playStartAt - 57000, clip: "fieldCall" },
+              { id: `${token}:warning30`, at: playStartAt - 30000, clip: "warning30" },
+              { id: `${token}:standby`, at: playStartAt - 10000, clip: "standby" }
             );
           }
-
-          // Both audio modes use the main hooter at the start of play.
-          events.push({
-            id: `${token}:playHooter`,
-            at: playStartAt,
-            clip: "hooter"
-          });
+          events.push({ id: `${token}:playHooter`, at: playStartAt, clip: "hooter" });
         }
 
-        // Queue the end hooter while the playing phase is still active so
-        // it is retained when the timer advances into half-time/result interval.
-        if (phase === "half-1" || phase === "half-2" || phase === "extra-time") {
+        if (["half-1", "half-2", "extra-time"].includes(phase)) {
           const token = `${gameId}:${phase}:${snapshot.phaseEndsAt}`;
-          events.push({
-            id: `${token}:endHooter`,
-            at: snapshot.phaseEndsAt,
-            clip: "hooter"
-          });
+          events.push({ id: `${token}:endHooter`, at: snapshot.phaseEndsAt, clip: "hooter" });
         }
-
         return events;
       }
 
-      function playEvent(event) {
-        const task = playbackQueue.then(() => playEventNow(event));
-        playbackQueue = task.catch(() => false);
-        return task;
+      function clearScheduledEvents() {
+        eventTimers.forEach(timer => clearTimeout(timer));
+        eventTimers.clear();
+        pendingEvents.clear();
       }
 
-      async function playEventNow(event) {
-        if (!enabled || !unlocked || fired.has(event.id)) return false;
-
-        ensureAudio();
-        const audio = sharedAudioElement;
-        if (!audio || !AUDIO_PATHS[event.clip]) return false;
-
-        try {
-          audio.pause();
-          const nextSource = new URL(AUDIO_PATHS[event.clip], document.baseURI).href;
-          if (audio.src !== nextSource) {
-            audio.src = nextSource;
-            audio.load();
-          }
-          try { audio.currentTime = 0; } catch (_) {}
-          // This function is deliberately called synchronously for the first
-          // Sound Check clip from the button handler, before any await/queue.
-          await audio.play();
-          // Do not start another clip until this one has finished. The
-          // fallback prevents a missing ended event from blocking the queue.
-          await new Promise(resolve => {
-            let settled = false;
-            const finish = () => { if (!settled) { settled = true; audio.removeEventListener("ended", finish); clearTimeout(fallback); resolve(); } };
-            const fallback = setTimeout(finish, Math.max(2500, (Number.isFinite(audio.duration) ? audio.duration * 1000 : 7000) + 1500));
-            audio.addEventListener("ended", finish, { once: true });
-          });
-          fired.add(event.id);
-          persistFired();
-          return true;
-        } catch (error) {
-          fired.add(event.id);
-          persistFired();
-          const detail = `${error?.name || "PlaybackError"}: ${error?.message || String(error)}`;
-          console.warn(`Tournament audio playback failed (${event.clip}): ${detail}`, error);
-          return { ok: false, error: detail };
-        }
-      }
-
-      function processDue(snapshot) {
-        // AUD-007: the compiled Web Audio programme is the sole live scheduler.
-        // The legacy controller must never enqueue or play tournament cues.
-        if (programmeModeActive) {
-          pendingEvents.clear();
+      function scheduleSnapshot(snapshot) {
+        lastSnapshot = snapshot;
+        if (!liveActive || !enabled) return;
+        if (snapshot?.status === "idle" || snapshot?.status === "paused") {
+          clearScheduledEvents();
           return;
         }
-        if (!active || !enabled || !["running", "completed"].includes(snapshot?.status)) return;
-
-        if (snapshot.status === "running") addEvents(scheduleFor(snapshot));
-
-        const currentTime = Date.now();
-        const due = [...pendingEvents.values()]
-          .filter(event => currentTime >= event.at)
-          .sort((a, b) => a.at - b.at);
-
-        due.forEach(event => {
-          pendingEvents.delete(event.id);
-
-          if (fired.has(event.id)) return;
-
-          if (currentTime - event.at <= LATE_EVENT_LIMIT_MS) {
-            if (!unlocked) {
+        if (!["running", "completed"].includes(snapshot?.status)) return;
+        if (snapshot.status === "running") {
+          scheduleFor(snapshot).forEach(event => {
+            if (fired.has(event.id) || pendingEvents.has(event.id)) return;
+            pendingEvents.set(event.id, event);
+            const delay = Math.max(0, event.at - Date.now());
+            const timer = setTimeout(() => {
+              eventTimers.delete(event.id);
+              pendingEvents.delete(event.id);
+              if (!liveActive || !enabled || fired.has(event.id)) return;
+              // Claim the event before starting playback so subsequent timer
+              // snapshots cannot schedule the same cue a second time.
               fired.add(event.id);
               persistFired();
-              console.warn("Tournament audio event could not play because audio has not been unlocked:", event.clip);
-              return;
-            }
-            playEvent(event);
-          } else {
-            fired.add(event.id);
-            persistFired();
-            console.warn("Tournament audio event missed while page was suspended:", event.clip);
-          }
-        });
-      }
-
-      function onSnapshot(snapshot) {
-        lastSnapshot = snapshot;
-
-        if (snapshot?.status === "running") {
-          processDue(snapshot);
-        } else if (snapshot?.status === "completed") {
-          // The final half/extra-time hooter is due at the exact instant the
-          // engine completes. Process already-queued events before clearing.
-          processDue(snapshot);
-          pendingEvents.clear();
-        } else if (snapshot?.status === "idle" || snapshot?.status === "paused") {
-          // A pause changes the phase end timestamp on resume. Discard old
-          // pending warning times; the resumed snapshot will schedule fresh IDs.
-          pendingEvents.clear();
+              playLiveCue(event);
+            }, delay);
+            eventTimers.set(event.id, timer);
+          });
+        }
+        if (snapshot.status === "completed") {
+          // A final hooter may already be queued for the phase boundary.
+          // Let its scheduled callback run, then clear any remaining timers.
+          setTimeout(() => clearScheduledEvents(), 20000);
         }
       }
 
       function start() {
         readFired();
-        ensureAudio();
-        installUnlockGesture();
-        active = true;
-
         const timer = window.NTLApp?.tournamentTimer;
-        if (!unsubscribe && timer?.subscribe) {
-          unsubscribe = timer.subscribe(onSnapshot);
-        }
-
-        if (pollHandle == null) {
-          pollHandle = setInterval(async () => {
-            const currentTimer = window.NTLApp?.tournamentTimer;
-            if (currentTimer?.tick) {
-              try {
-                // The timer engine remains the source of truth. This
-                // heartbeat only asks it to catch up against Date.now().
-                await currentTimer.tick();
-                const freshSnapshot = currentTimer.getSnapshot?.();
-                if (freshSnapshot) onSnapshot(freshSnapshot);
-              } catch (error) {
-                console.warn("Tournament timer heartbeat failed:", error);
-              }
-            } else if (lastSnapshot) {
-              processDue(lastSnapshot);
-            }
-          }, 200);
-        }
-
-        lastSnapshot = timer?.getSnapshot?.() || lastSnapshot;
-        if (lastSnapshot) onSnapshot(lastSnapshot);
-
+        if (!unsubscribe && timer?.subscribe) unsubscribe = timer.subscribe(scheduleSnapshot);
+        liveActive = true;
+        const snapshot = timer?.getSnapshot?.();
+        if (snapshot) scheduleSnapshot(snapshot);
         return getStatus();
       }
 
       function stop() {
-        active = false;
-
-        if (pollHandle != null) clearInterval(pollHandle);
-        pollHandle = null;
-
         if (unsubscribe) unsubscribe();
         unsubscribe = null;
-
-        if (sharedAudioElement) { try { sharedAudioElement.pause(); } catch (_) {} }
-
+        stopLivePlayback();
         return getStatus();
       }
 
       function setEnabled(value) {
         enabled = Boolean(value);
-        if (!enabled) pendingEvents.clear();
+        if (!enabled) clearScheduledEvents();
+        else if (lastSnapshot) scheduleSnapshot(lastSnapshot);
         return getStatus();
       }
 
       function resetHistory() {
         fired.clear();
-        pendingEvents.clear();
+        clearScheduledEvents();
         persistFired();
         return getStatus();
       }
@@ -2081,12 +1999,37 @@
         return ({ warning60: "60-second warning", fieldCall: "Field-of-play call", warning30: "30-second warning", standby: "Standby", hooter: "Hooter" })[clip] || clip;
       }
 
-      async function runSoundCheck(kind = "full", audioMode = "announced", onUpdate = () => {}) {
-        // Sound Check uses the legacy HTMLAudioElement. Never allow it to
-        // compete with (or interrupt) the live AudioBufferSource programme.
-        if (programmeModeActive || programmeRunning) {
-          throw new Error("Sound Check is unavailable while a tournament audio programme is prepared or running.");
+      async function playSoundCheckClip(clip) {
+        const audio = ensureSoundCheckAudio();
+        const source = new URL(AUDIO_PATHS[clip], document.baseURI).href;
+        try {
+          audio.pause();
+          audio.src = source;
+          audio.load();
+          try { audio.currentTime = 0; } catch (_) {}
+          await audio.play();
+          await new Promise(resolve => {
+            let settled = false;
+            const finish = () => {
+              if (settled) return;
+              settled = true;
+              audio.removeEventListener("ended", finish);
+              audio.removeEventListener("error", finish);
+              clearTimeout(fallback);
+              resolve();
+            };
+            const fallback = setTimeout(finish, 15000);
+            audio.addEventListener("ended", finish, { once: true });
+            audio.addEventListener("error", finish, { once: true });
+          });
+          return true;
+        } catch (error) {
+          return { ok: false, error: `${error?.name || "PlaybackError"}: ${error?.message || String(error)}` };
         }
+      }
+
+      async function runSoundCheck(kind = "full", audioMode = "announced", onUpdate = () => {}) {
+        if (liveActive) throw new Error("Sound Check is unavailable while a tournament is running.");
         if (soundCheckBusy) throw new Error("A Sound Check is already running.");
         soundCheckBusy = true;
         soundCheckAbort = false;
@@ -2098,11 +2041,6 @@
           try { onUpdate({ running: soundCheckBusy, log: [...soundCheckLog], item }); } catch (_) {}
         };
         try {
-          ensureAudio();
-          // The first audible play() must happen in the original tap gesture.
-          // Do not await a muted unlock attempt first: iOS Safari can discard
-          // user activation across that asynchronous boundary.
-          unlocked = true;
           const mode = audioMode === "hooters-only" ? "hooters-only" : "announced";
           const base = Date.now() + 1000;
           const mock = {
@@ -2114,23 +2052,18 @@
           };
           let events = scheduleFor(mock);
           if (kind === "hooter") events = [{ id: `sound-check-${runId}:hooter`, at: base, clip: "hooter" }];
-          // The same production scheduler creates this event list. For the
-          // operational check, preserve its order but compress the gaps.
-          const ordered = events.slice().sort((a,b) => a.at - b.at);
+          const ordered = events.slice().sort((a, b) => a.at - b.at);
           if (kind === "full" && mode === "announced" && ordered.length !== 5) throw new Error("The announced sequence did not produce all five expected events.");
           if (kind === "full" && mode === "hooters-only" && ordered.length !== 1) throw new Error("Hooters Only should produce one start hooter.");
           record("info", `${kind === "hooter" ? "Hooter-only check" : "Quick sound check"} started (${mode === "announced" ? "Announced Fixtures" : "Hooters Only"}).`);
           for (let i = 0; i < ordered.length; i++) {
-            if (soundCheckAbort || runId !== soundCheckRunId) { record("stopped", "Test stopped by organiser."); return { passed: false, stopped: true, log: [...soundCheckLog] }; }
+            if (soundCheckAbort || runId !== soundCheckRunId) {
+              record("stopped", "Test stopped by organiser.");
+              return { passed: false, stopped: true, log: [...soundCheckLog] };
+            }
             const event = ordered[i];
             record("playing", getClipLabel(event.clip));
-            const checkEvent = { ...event, id: `sound-check-${runId}:${event.clip}:${i}` };
-            // First clip starts immediately in the click call stack. Later
-            // clips use the same persistent media element and serial queue.
-            const result = i === 0
-              ? playEventNow(checkEvent)
-              : playEvent(checkEvent);
-            const playback = await result;
+            const playback = await playSoundCheckClip(event.clip);
             const ok = playback === true;
             record(ok ? "pass" : "fail", ok
               ? `${getClipLabel(event.clip)} playback completed.`
@@ -2151,10 +2084,8 @@
 
       function stopSoundCheck() {
         soundCheckAbort = true;
-        // The HTML audio element is Sound Check-only; guard against touching
-        // it if a live programme has taken ownership of audio.
-        if (!programmeModeActive && !programmeRunning && sharedAudioElement) {
-          try { sharedAudioElement.pause(); sharedAudioElement.currentTime = 0; } catch (_) {}
+        if (soundCheckAudioElement) {
+          try { soundCheckAudioElement.pause(); soundCheckAudioElement.currentTime = 0; } catch (_) {}
         }
         return { stopped: true };
       }
@@ -2166,9 +2097,9 @@
           game: { id: "validation-game", halves: 2 }, phase: { type: "half-time" },
           phaseStartedAt: target - 120000, phaseEndsAt: target };
         const secondHalf = scheduleFor(snapshot).sort((a,b) => a.at - b.at);
-        const expectedAnnounced = ["warning60", "fieldCall", "warning30", "standby", "hooter"];
-        const expectedHooters = ["hooter"];
-        const expected = mode === "announced" ? expectedAnnounced : expectedHooters;
+        const expected = mode === "announced"
+          ? ["warning60", "fieldCall", "warning30", "standby", "hooter"]
+          : ["hooter"];
         const secondHalfOrder = secondHalf.map(e => e.clip);
         const checks = [];
         const check = (name, pass, detail) => checks.push({ name, pass, detail });
@@ -2200,148 +2131,19 @@
         return { passed, checks, summary: `${checks.filter(c => c.pass).length}/${checks.length} checks passed.` };
       }
 
-      // Continuous programme prototype: decode every clip before the tournament,
-      // then schedule all AudioBufferSourceNodes against one AudioContext clock.
-      // No JavaScript timer is needed to launch individual announcements.
-      let programmeContext = null;
-      let programmeSources = [];
-      let programmeEvents = [];
-      let programmePrepared = false;
-      let programmeRunning = false;
-      let programmeModeActive = false;
-      const programmeDurations = {};
-
-      function beginProgrammePreparation() {
-        const AudioContextClass = window.AudioContext || window.webkitAudioContext;
-        if (!AudioContextClass) throw new Error("This browser does not support Web Audio required for the continuous audio programme.");
-        if (!programmeContext || programmeContext.state === "closed") programmeContext = new AudioContextClass();
-        // Invoke resume synchronously from the Start button gesture.
-        const resumePromise = programmeContext.resume();
-        return resumePromise;
-      }
-
-      function buildProgrammeEvents(timeline, audioMode) {
-        const events = [];
-        const add = (offsetMs, clip, label) => events.push({ offsetMs, clip, label });
-        const warningSequence = (kickoffOffsetMs, labelPrefix) => {
-          add(kickoffOffsetMs - 60000 - WARNING_60_CLIP_MS, "warning60", `${labelPrefix}: 60-second warning`);
-          add(kickoffOffsetMs - 57000, "fieldCall", `${labelPrefix}: field-of-play call`);
-          add(kickoffOffsetMs - 30000, "warning30", `${labelPrefix}: 30-second warning`);
-          add(kickoffOffsetMs - 10000, "standby", `${labelPrefix}: standby`);
-        };
-
-        timeline.forEach(item => {
-          const { game, phase, gameIndex, startOffsetMs, endOffsetMs } = item;
-          const fixtureLabel = `Fixture ${gameIndex + 1}`;
-          switch (phase.type) {
-            case "pre-game-warning":
-              if (audioMode === "announced") warningSequence(endOffsetMs, fixtureLabel);
-              break;
-            case "half-1":
-              add(startOffsetMs, "hooter", `${fixtureLabel}: start hooter`);
-              add(endOffsetMs, "hooter", game.halves === 2
-                ? `${fixtureLabel}: first-half hooter`
-                : `${fixtureLabel}: full-time hooter`);
-              break;
-            case "half-time":
-              if (audioMode === "announced") warningSequence(endOffsetMs, `${fixtureLabel}: second-half`);
-              add(endOffsetMs, "hooter", `${fixtureLabel}: second-half start hooter`);
-              break;
-            case "half-2":
-              add(endOffsetMs, "hooter", `${fixtureLabel}: full-time hooter`);
-              break;
-            case "extra-time":
-              add(endOffsetMs, "hooter", `${fixtureLabel}: extra-time hooter`);
-              break;
-            // Intervals and result-transition phases have no cue of their own,
-            // but their engine-defined durations move all subsequent phases.
-          }
-        });
-        return events.sort((a, b) => a.offsetMs - b.offsetMs);
-      }
-
-      async function compileProgramme(onProgress = () => {}) {
-        if (soundCheckBusy) throw new Error("Stop the Sound Check before starting a tournament.");
-        if (!programmeContext) throw new Error("Audio preparation has not been initiated by the Start button.");
-        programmePrepared = false;
-        programmeRunning = false;
-        programmeModeActive = true;
-        pendingEvents.clear();
-        programmeSources.forEach(source => { try { source.stop(); } catch (_) {} });
-        programmeSources = [];
-        const timerSnapshot = TournamentTimerEngine.getSnapshot();
-        const timeline = TournamentTimerEngine.getProgrammeTimeline();
-        const events = buildProgrammeEvents(timeline, timerSnapshot.audioMode);
-        if (!events.length) throw new Error("No audio events were generated.");
-        const uniqueClips = [...new Set(events.map(event => event.clip))];
-        const buffers = {};
-        const report = (percent, message) => { try { onProgress(percent, message); } catch (_) {} };
-        report(8, "Validating tournament schedule…");
-        for (let i = 0; i < uniqueClips.length; i++) {
-          const clip = uniqueClips[i];
-          const response = await fetch(new URL(AUDIO_PATHS[clip], document.baseURI), { cache: "no-store" });
-          if (!response.ok) throw new Error(`Audio file could not be loaded: ${AUDIO_PATHS[clip]} (${response.status}).`);
-          const data = await response.arrayBuffer();
-          buffers[clip] = await programmeContext.decodeAudioData(data.slice(0));
-          programmeDurations[clip] = buffers[clip].duration * 1000;
-          report(15 + Math.round(((i + 1) / uniqueClips.length) * 65), `Loaded and checked ${clip}…`);
-        }
-        for (let i = 0; i < events.length; i++) {
-          const event = events[i];
-          if (!buffers[event.clip]) throw new Error(`Missing decoded audio for ${event.clip}.`);
-          const end = event.offsetMs + programmeDurations[event.clip];
-          const next = events[i + 1];
-          if (next && end > next.offsetMs + 15) throw new Error(`Audio clips overlap: ${event.label} and ${next.label}.`);
-        }
-        if (events.some(event => !Number.isFinite(event.offsetMs) || event.offsetMs < 0)) throw new Error("The programme contains an invalid event time.");
-        report(90, "Checking event order and playback schedule…");
-        programmeEvents = events.map(event => ({ ...event }));
-        programmeContext._ntlBuffers = buffers;
-        programmePrepared = true;
-        report(100, `${events.length} audio events compiled and validated.`);
-        return { eventCount: events.length, durationMs: events.length ? events[events.length - 1].offsetMs + programmeDurations[events[events.length - 1].clip] : 0 };
-      }
-
-      function startProgramme(timerStartedAt) {
-        if (!programmePrepared || !programmeContext) throw new Error("The audio programme has not been compiled.");
-        if (soundCheckBusy) throw new Error("Stop the Sound Check before starting the tournament audio programme.");
-        if (programmeContext.state !== "running") throw new Error("The browser audio engine is not running. Please cancel and try again.");
-        const elapsedMs = Math.max(0, Date.now() - timerStartedAt);
-        const contextStart = programmeContext.currentTime + elapsedMs / 1000 + 0.08;
-        programmeSources = [];
-        programmeEvents.forEach(event => {
-          const source = programmeContext.createBufferSource();
-          source.buffer = programmeContext._ntlBuffers?.[event.clip] || null;
-          if (!source.buffer) throw new Error(`Audio buffer unavailable for ${event.clip}.`);
-          source.connect(programmeContext.destination);
-          const when = contextStart + event.offsetMs / 1000;
-          if (when < programmeContext.currentTime) throw new Error(`Audio event is already late: ${event.label}.`);
-          source.start(when);
-          programmeSources.push(source);
-        });
-        programmeRunning = true;
-        programmeModeActive = true;
-        return { scheduledEvents: programmeSources.length };
-      }
-
       function cancelProgramme() {
-        programmeSources.forEach(source => { try { source.stop(); } catch (_) {} });
-        programmeSources = [];
-        programmeEvents = [];
-        programmePrepared = false;
-        programmeRunning = false;
-        programmeModeActive = false;
-        if (programmeContext && programmeContext.state === "running") programmeContext.suspend().catch(() => {});
+        clearScheduledEvents();
+        stopLivePlayback();
         return true;
       }
 
       function getStatus() {
         return {
           enabled,
-          unlocked,
-          active,
-          liveScheduler: programmeModeActive ? "compiled-programme" : "inactive",
-          programmeRunning,
+          unlocked: liveReady,
+          active: liveActive,
+          liveScheduler: liveActive ? "html-audio-timeline" : "inactive",
+          programmeRunning: liveActive,
           audioFiles: { ...AUDIO_PATHS },
           firedCount: fired.size,
           pendingCount: pendingEvents.size
@@ -2349,11 +2151,9 @@
       }
 
       readFired();
-      ensureAudio();
-
       return Object.freeze({
         configure,
-        unlock,
+        startLivePlayback,
         start,
         stop,
         setEnabled,
@@ -2361,9 +2161,6 @@
         runSoundCheck,
         stopSoundCheck,
         validateSequence,
-        beginProgrammePreparation,
-        compileProgramme,
-        startProgramme,
         cancelProgramme,
         getStatus
       });
@@ -3331,6 +3128,7 @@
       let lastSnapshot = TournamentTimerEngine.getSnapshot();
       let wakeLock = null;
       let uiHeartbeat = null;
+      let completionAudioStopTimer = null;
       const readSettings = () => ({
         halves: Number($("setupHalves").value), duration: Number($("setupDuration").value),
         halfTime: Number($("setupHalfTime").value) * 60, interval: Number($("setupInterval").value) * 60,
@@ -3441,14 +3239,16 @@
         overlay.hidden = false;
         $("btnStartTournamentLive").disabled = true;
         try {
-          // Resume the native browser audio clock directly inside the user's tap.
-          await TournamentAudioController.beginProgrammePreparation();
-          showProgress(5, "Validating tournament settings…");
+          // Start the persistent HTML media stream immediately in the original
+          // Start-button gesture, before any asynchronous work (AUD-010 model).
+          const liveAudioStarted = TournamentAudioController.startLivePlayback();
+          showProgress(5, "Preparing tournament audio…");
+          await liveAudioStarted;
+          showProgress(35, "Validating tournament settings…");
           await TournamentTimerEngine.configure(games, {audioMode:v.audioMode, scheduleMode:"sequential"});
-          const compiled = await TournamentAudioController.compileProgramme(showProgress);
-          showProgress(100, `${compiled.eventCount} events ready. Starting tournament…`);
           const started = await TournamentTimerEngine.start();
-          TournamentAudioController.startProgramme(started.phaseStartedAt);
+          TournamentAudioController.start();
+          showProgress(100, "Tournament started.");
           await requestWakeLock();
           overlay.hidden = true;
           setTimerTab("live");
@@ -3476,6 +3276,8 @@
         if (!confirm("Cancel this tournament timer? Your settings will be retained.")) return;
         try {
           await TournamentTimerEngine.cancel();
+          if (completionAudioStopTimer != null) clearTimeout(completionAudioStopTimer);
+          completionAudioStopTimer = null;
           TournamentAudioController.cancelProgramme();
           await releaseWakeLock();
 
@@ -3529,7 +3331,21 @@
         $("timerHistoryOutput").innerHTML = events.length ? `<ol style="padding-left:22px">${events.slice().reverse().map(e => `<li><strong>${String(e.type).replace(/-/g," ")}</strong> — ${new Date(e.at).toLocaleTimeString("en-GB")}${e.phase ? ` · ${e.phase}` : ""}</li>`).join("")}</ol>` : "No timer events recorded yet.";
       }
       TournamentTimerEngine.subscribe(renderLive);
-      uiHeartbeat = setInterval(async () => { await TournamentTimerEngine.tick(); const snap = TournamentTimerEngine.getSnapshot(); if (snap.status === "completed") releaseWakeLock(); renderLive(snap); }, 500);
+      uiHeartbeat = setInterval(async () => {
+        await TournamentTimerEngine.tick();
+        const snap = TournamentTimerEngine.getSnapshot();
+        if (snap.status === "completed") {
+          releaseWakeLock();
+          // Keep the final cue opportunity, then stop the media stream.
+          if (completionAudioStopTimer == null) {
+            completionAudioStopTimer = setTimeout(() => {
+              TournamentAudioController.stop();
+              completionAudioStopTimer = null;
+            }, 20000);
+          }
+        }
+        renderLive(snap);
+      }, 500);
       const restored = TournamentTimerEngine.getSnapshot();
       if (["running", "paused", "completed"].includes(restored.status)) {
         $("timerIdlePanel").hidden = restored.status !== "completed";
@@ -3563,9 +3379,9 @@
 
       // Restore timer state independently; failures must not affect Coin Toss.
       try { await TournamentTimerEngine.restore(); } catch (error) { console.warn("Unable to restore Tournament Timer state:", error); }
-      // AUD-007: do not start the legacy 200ms HTMLAudio scheduler.
-      // Live tournament cues are owned exclusively by the compiled Web Audio programme.
-      // Sound Check remains available on demand through its isolated controller methods.
+      // Live tournament audio is started only by the organiser's Start tap,
+      // which supplies the required media-playback user gesture. Sound Check
+      // remains available on demand through its isolated audio element.
 
       // Load fixture metadata first so saved competition/division selections can be restored.
       await loadFixtureDatabase();
